@@ -13,6 +13,8 @@
 
 > [!WARNING]
 > 현재 컴시간 측의 반복적인 페이지 구조 변경으로 인해 시간표 조회 상태가 불안정하며, 대응 업데이트가 잦을 수 있습니다.
+> 
+> 문제 발생 시 [이슈](https://github.com/mchany/comcigan-neo/issues) 또는 [개발자 이메일](mchany.kindly712@passfwd.com)로 제보해 주세요.
 
 Kotlin과 Jetpack Compose Material 3로 제작한 컴시간알리미 비공식 오픈소스 Android 클라이언트입니다.
 
