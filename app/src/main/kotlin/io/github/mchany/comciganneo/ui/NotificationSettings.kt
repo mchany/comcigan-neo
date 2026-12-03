@@ -124,6 +124,7 @@ fun NotificationSettings(state: NeoState, viewModel: NeoViewModel) {
         key(editor.alarm.id) {
             AlarmEditorSheet(editor, state.alarmSaving, state.alarmError,
                 onDismiss = viewModel::closeAlarmEditor, onDelete = viewModel::deleteAlarm,
+                onInputChanged = viewModel::clearAlarmEditorError,
                 onSave = { minutes, target ->
                     if (editor.isNew) permissionFor = editor.alarm.id
                     viewModel.saveAlarm(minutes, target)
@@ -180,6 +181,7 @@ private fun AlarmGroup(
 private fun AlarmEditorSheet(
     editor: AlarmEditor, saving: Boolean, error: String?,
     onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Int, NotificationTarget) -> Unit,
+    onInputChanged: () -> Unit,
 ) {
     val alarm = editor.alarm
     var hour by rememberSaveable { mutableStateOf((alarm.minutes / 60).toString().padStart(2, '0')) }
@@ -198,9 +200,15 @@ private fun AlarmEditorSheet(
             Text("${alarm.kind.label} ${if (editor.isNew) "추가" else "편집"}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("알림 시각", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AlarmTimeField("시", hour, validHour == null && hour.isNotEmpty(), saving, ImeAction.Next) { hour = it }
+                AlarmTimeField("시", hour, validHour == null && hour.isNotEmpty(), saving, ImeAction.Next) {
+                    hour = it
+                    onInputChanged()
+                }
                 Text(":", style = MaterialTheme.typography.titleLarge)
-                AlarmTimeField("분", minute, validMinute == null && minute.isNotEmpty(), saving, ImeAction.Done) { minute = it }
+                AlarmTimeField("분", minute, validMinute == null && minute.isNotEmpty(), saving, ImeAction.Done) {
+                    minute = it
+                    onInputChanged()
+                }
             }
             if (validHour == null || validMinute == null) {
                 Text("시는 0~23, 분은 0~59로 입력해 주세요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -208,7 +216,12 @@ private fun AlarmEditorSheet(
             Text("받을 내용", style = MaterialTheme.typography.labelLarge)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 NotificationTarget.entries.forEachIndexed { index, choice ->
-                    SegmentedButton(selected = target == choice, onClick = { target = choice }, enabled = !saving,
+                    SegmentedButton(selected = target == choice, onClick = {
+                        if (target != choice) {
+                            target = choice
+                            onInputChanged()
+                        }
+                    }, enabled = !saving,
                         shape = SegmentedButtonDefaults.itemShape(index, NotificationTarget.entries.size),
                         modifier = Modifier.testTag("alarm-target-${choice.name}")) { Text(choice.label) }
                 }
@@ -242,7 +255,7 @@ private fun AlarmEditorSheet(
 private fun AlarmTimeField(
     label: String, value: String, invalid: Boolean, saving: Boolean, action: ImeAction, onChange: (String) -> Unit,
 ) {
-    OutlinedTextField(value, onValueChange = { if (it.length <= 2 && it.all { c -> c in '0'..'9' }) onChange(it) },
+    OutlinedTextField(value, onValueChange = { if (it != value && it.length <= 2 && it.all { c -> c in '0'..'9' }) onChange(it) },
         modifier = Modifier.width(96.dp), label = { Text(label) }, singleLine = true, enabled = !saving, isError = invalid,
         textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = action))

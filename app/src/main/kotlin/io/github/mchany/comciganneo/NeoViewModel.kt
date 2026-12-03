@@ -257,6 +257,12 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
         if (!mutable.value.alarmSaving) mutable.update { it.copy(alarmEditor = null, alarmError = null) }
     }
 
+    fun clearAlarmEditorError() {
+        mutable.update {
+            if (it.alarmEditor != null && !it.alarmSaving) it.copy(alarmError = null) else it
+        }
+    }
+
     fun saveAlarm(minutes: Int, target: NotificationTarget) {
         val editor = mutable.value.alarmEditor ?: return
         changeAlarm { repository.saveAlarm(editor.alarm.copy(minutes = minutes, target = target), isNew = editor.isNew) }
