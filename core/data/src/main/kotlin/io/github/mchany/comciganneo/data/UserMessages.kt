@@ -1,6 +1,7 @@
 package io.github.mchany.comciganneo.data
 
 import io.github.mchany.comciganneo.comcigan.StructureChanged
+import io.github.mchany.comciganneo.comcigan.UnpublishedEvidence
 import io.github.mchany.comciganneo.comcigan.TimetableUnavailable
 import io.github.mchany.comciganneo.comcigan.ComciganRequestRejected
 import io.github.mchany.comciganneo.comcigan.ComciganRateLimited
@@ -40,3 +41,7 @@ fun userMessage(error: Throwable): String = when (error) {
     is IOException -> "연결하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요."
     else -> "작업을 완료하지 못했어요. 잠시 후 다시 시도해 주세요."
 }
+
+/** Only an authoritative missing catalog entry suppresses a notification after a failed fetch. */
+fun isConfirmedUnpublished(error: Throwable): Boolean =
+    error is TimetableUnavailable && error.evidence == UnpublishedEvidence.CATALOG_ABSENT

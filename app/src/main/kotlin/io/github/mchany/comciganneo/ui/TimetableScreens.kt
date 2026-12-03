@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -18,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -151,10 +153,15 @@ private fun LessonRow(slot: LessonSlot, showTeacher: Boolean, rowHeight: Dp, onC
  */
 internal fun WeekScreen(state: NeoState, onWeek: (Int) -> Unit, refresh: () -> Unit, onLesson: (LessonSlot) -> Unit) {
     var listView by rememberSaveable { mutableStateOf(false) }
+    val listState = key(state.week, state.timetableDate) { rememberLazyListState() }
+    var positionedAtTarget by rememberSaveable(listView, state.timetableDate) { mutableStateOf(false) }
+    val selectedWeek = state.timetableDate?.let { date ->
+        state.snapshot?.publishedWeekStarts()?.indexOf(weekStart(date).toString()) ?: -1
+    } ?: state.week
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(0 to "이번 주", 1 to "다음 주").forEach { (week, label) ->
-                FilterChip(selected = state.week == week, onClick = { onWeek(week) }, label = { Text(label) })
+                FilterChip(selected = selectedWeek == week, onClick = { onWeek(week) }, label = { Text(label) })
             }
             Spacer(Modifier.weight(1f))
             IconToggleButton(checked = listView, onCheckedChange = { listView = it }) {
@@ -165,13 +172,29 @@ internal fun WeekScreen(state: NeoState, onWeek: (Int) -> Unit, refresh: () -> U
         val snapshot = state.snapshot
         if (snapshot != null) {
             if (listView) {
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    snapshot.slots.groupBy { it.date }.toSortedMap().forEach { (date, slots) ->
-                        item { Text(LocalDate.parse(date).format(DayLabel), style = MaterialTheme.typography.titleSmall) }
+                val target = state.timetableDate?.takeIf { weekStart(it).toString() == snapshot.weekStart }?.toString()
+                val groups = remember(snapshot, target) {
+                    snapshot.slots.groupBy { it.date }.toSortedMap().apply {
+                        if (target != null) putIfAbsent(target, emptyList())
+                    }
+                }
+                LaunchedEffect(target, groups) {
+                    if (target != null && !positionedAtTarget) {
+                        val index = groups.entries.takeWhile { it.key != target }.sumOf { 1 + it.value.size }
+                        listState.scrollToItem(index)
+                        positionedAtTarget = true
+                    }
+                }
+                LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    groups.forEach { (date, slots) ->
+                        item(key = date) { Text(LocalDate.parse(date).format(DayLabel),
+                            Modifier.testTag("timetable-date-$date").semantics { selected = date == target },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (date == target) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
                         items(slots, key = { "${it.date}-${it.period}" }) { LessonRow(it, state.preferences.showTeachers, 48.dp, onLesson) }
                     }
                 }
-            } else WeekGrid(snapshot, state.preferences.showTeachers, Modifier.weight(1f), onLesson)
+            } else WeekGrid(snapshot, state.preferences.showTeachers, Modifier.weight(1f), state.timetableDate, onLesson)
             CompactSyncLabel(snapshot)
         } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(if (state.loading) "시간표를 가져오고 있어요." else "등록된 시간표가 없어요.", style = MaterialTheme.typography.bodyMedium)
@@ -185,9 +208,15 @@ internal fun WeekScreen(state: NeoState, onWeek: (Int) -> Unit, refresh: () -> U
  * 입력: snapshot: TimetableSnapshot, showTeachers: Boolean, modifier: Modifier, onLesson: (LessonSlot) -> Unit.
  * 출력: 없음(Unit).
  */
-private fun WeekGrid(snapshot: TimetableSnapshot, showTeachers: Boolean, modifier: Modifier, onLesson: (LessonSlot) -> Unit) {
+private fun WeekGrid(snapshot: TimetableSnapshot, showTeachers: Boolean, modifier: Modifier, target: LocalDate?, onLesson: (LessonSlot) -> Unit) {
     val start = LocalDate.parse(snapshot.weekStart)
-    val days = (0..4).map { start.plusDays(it.toLong()) }
+    val highlightDate = target ?: schoolToday()
+    val days = remember(snapshot, target) {
+        (0L..6L).map(start::plusDays).filter { day ->
+            day.dayOfWeek.value <= 5 || day == target ||
+                snapshot.slots.any { it.date == day.toString() && (it.current != null || it.original != null) }
+        }
+    }
     val index = snapshot.slots.associateBy { it.date to it.period }
     val periods = snapshot.slots.maxOfOrNull { it.period } ?: 0
     val fontScale = LocalDensity.current.fontScale
@@ -196,9 +225,10 @@ private fun WeekGrid(snapshot: TimetableSnapshot, showTeachers: Boolean, modifie
             Spacer(Modifier.width(22.dp))
             days.forEach { date ->
                 Text("${date.format(DateTimeFormatter.ofPattern("E", Locale.KOREAN))} ${date.format(ShortDay)}",
-                    Modifier.weight(1f).padding(vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
+                    Modifier.weight(1f).padding(vertical = 2.dp).testTag("timetable-date-$date")
+                        .semantics { selected = date == highlightDate }, style = MaterialTheme.typography.labelSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                    color = if (date == schoolToday()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (date == highlightDate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (periods > 0) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("week-viewport")) {

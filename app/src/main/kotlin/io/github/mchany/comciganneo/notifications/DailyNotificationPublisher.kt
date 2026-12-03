@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -41,7 +42,7 @@ object DailyNotificationPublisher {
         val manager = context.getSystemService(NotificationManager::class.java)
         NotificationKind.entries.forEach { kind ->
             manager.createNotificationChannel(NotificationChannel(channel(kind), kind.label, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = if (kind == NotificationKind.TIMETABLE) "설정한 시각에 오늘의 수업을 알려드려요" else "설정한 시각에 오늘 등록된 급식을 알려드려요"
+                description = if (kind == NotificationKind.TIMETABLE) "설정한 날짜의 수업을 알려드려요" else "설정한 날짜의 급식을 알려드려요"
             })
         }
     }
@@ -63,15 +64,23 @@ object DailyNotificationPublisher {
      * 출력: 시스템에 알림을 게시했으면 true, 권한이나 게시 오류가 있으면 false를 반환한다.
      */
     @SuppressLint("MissingPermission") // Permission and channel state are checked immediately before posting.
-    fun post(context: Context, kind: NotificationKind, text: DailyNotificationText, date: LocalDate): Boolean {
+    fun post(context: Context, alarm: DailyAlarm, text: DailyNotificationText, date: LocalDate): Boolean {
+        val kind = alarm.kind
         if (!allowed(context, kind)) return false
+        val event = Uri.Builder().scheme("comciganneo").authority("notification").appendPath(alarm.id)
+            .appendPath(kind.key).appendPath(date.toString()).build()
         val open = PendingIntent.getActivity(context, id(kind), Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setAction(Intent.ACTION_VIEW).setData(event)
             .putExtra("notification_kind", kind.key)
-            .putExtra("notification_event", "${kind.key}-$date")
+            .putExtra("notification_event", event.toString()).putExtra("notification_date", date.toString())
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // Recover a receipt if the process stopped after Android accepted the notification.
+        if (manager.activeNotifications.any { it.tag == alarm.id && it.id == id(kind) &&
+                it.notification.extras.getString("notification_event") == event.toString() }) return true
         val notification = NotificationCompat.Builder(context, channel(kind))
+            .addExtras(android.os.Bundle().apply { putString("notification_event", event.toString()) })
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(text.title).setContentText(text.summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text.body).setBigContentTitle(text.title).setSummaryText(text.summary))
@@ -81,7 +90,7 @@ object DailyNotificationPublisher {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setWhen(date.atStartOfDay(SchoolZone).toInstant().toEpochMilli()).setShowWhen(false)
             .build()
-        return try { NotificationManagerCompat.from(context).notify(id(kind), notification); true }
+        return try { NotificationManagerCompat.from(context).notify(alarm.id, id(kind), notification); true }
         catch (_: SecurityException) { false }
     }
 
@@ -90,5 +99,10 @@ object DailyNotificationPublisher {
      * 입력: Android 컨텍스트와 취소할 알림 종류.
      * 출력: 없음(Unit).
      */
-    fun cancel(context: Context, kind: NotificationKind) = NotificationManagerCompat.from(context).cancel(id(kind))
+    fun cancel(context: Context, alarmId: String) {
+        val manager = NotificationManagerCompat.from(context)
+        NotificationKind.entries.forEach { manager.cancel(alarmId, id(it)) }
+    }
+
+    fun cancelLegacy(context: Context, kind: NotificationKind) = NotificationManagerCompat.from(context).cancel(id(kind))
 }
