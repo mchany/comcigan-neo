@@ -5,7 +5,6 @@ import io.github.mchany.comciganneo.model.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import java.io.Closeable
-import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.time.LocalDate

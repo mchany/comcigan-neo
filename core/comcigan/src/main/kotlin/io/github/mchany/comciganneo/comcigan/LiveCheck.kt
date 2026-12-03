@@ -1,7 +1,5 @@
 package io.github.mchany.comciganneo.comcigan
 
-import io.github.mchany.comciganneo.model.ClassSelection
-import io.github.mchany.comciganneo.model.School
 import io.github.mchany.comciganneo.model.schoolToday
 import io.github.mchany.comciganneo.model.TimetableSnapshot
 import io.github.mchany.comciganneo.model.publishedWeekStarts

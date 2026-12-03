@@ -30,7 +30,7 @@ private val DateLabel = DateTimeFormatter.ofPattern("M월 d일 EEEE", Korean)
  * 입력: viewModel: NeoViewModel, notificationTarget: String?, notificationEvent: Int.
  * 출력: 없음(Unit).
  */
-fun NeoApp(viewModel: NeoViewModel, notificationTarget: String? = null, notificationEvent: Int = 0, notificationDate: String? = null) {
+fun NeoApp(viewModel: NeoViewModel, notificationTarget: String?, notificationEvent: Int, notificationDate: String?) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(NeoTab.TODAY) }
     var detail by remember { mutableStateOf<LessonSlot?>(null) }
