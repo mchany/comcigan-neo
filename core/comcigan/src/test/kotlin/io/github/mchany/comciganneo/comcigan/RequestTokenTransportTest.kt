@@ -227,6 +227,31 @@ class RequestTokenTransportTest {
 
     private val selection = ClassSelection(School(29318,"테스트고","대전"),1,1)
     private val published = """[[7,"26-11-16 ~ 26-11-21"],[1,"26-11-09 ~ 26-11-14"]]"""
+
+    @Test fun `Sunday evening notification selects Monday by date across both catalog positions`() = runBlocking {
+        for (sunday in listOf(LocalDate.parse("2026-11-08"), LocalDate.parse("2026-11-15"))) {
+            Server(sunday) { request, _ ->
+                if (request.path == "/st") Reply(200, TokenFixtures.page())
+                else Reply(200, publishedBody(if (selector(request) == 1) "2026-11-09" else "2026-11-16"))
+            }.use { server ->
+                val monday = sunday.plusDays(1)
+                assertEquals(monday.toString(), server.client.fetchForDate(selection, monday).weekStart)
+                assertFailsWith<TimetableUnavailable> { server.client.fetchForDate(selection, monday.plusWeeks(2)) }
+            }
+        }
+    }
+    @Test fun `date lookup checks observed weeks when the server publishes no catalog`() = runBlocking {
+        val sunday = LocalDate.parse("2026-11-15")
+        Server(sunday) { request, _ ->
+            if (request.path == "/st") Reply(200, TokenFixtures.page())
+            else Reply(200, publishedBody(if (selector(request) == 1) "2026-11-09" else "2026-11-16", null))
+        }.use { server ->
+            assertEquals("2026-11-16", server.client.fetchForDate(selection, sunday.plusDays(1)).weekStart)
+            assertFailsWith<TimetableUnavailable> { server.client.fetchForDate(selection, sunday.plusWeeks(2)) }
+            assertEquals(listOf(1, 2, 1, 2), server.seen.filter { it.path != "/st" }.map(::selector))
+        }
+    }
+
     private fun publishedBody(start: String, catalog: String? = published) = TokenFixtures.encrypt("""{
         "시작일":"$start","학급수":[1,1],"분리":1000,
         ${catalog?.let { """"일자자료":$it,"오늘r":1,""" }.orEmpty()}

@@ -22,6 +22,7 @@ import java.io.IOException
 private val Context.settings by preferencesDataStore(
     name = "settings",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    produceMigrations = { listOf(AlarmPreferences) },
 )
 
 class AppRepository(context: Context, private val defaultNeisKey: String = "") {
@@ -56,8 +57,7 @@ class AppRepository(context: Context, private val defaultNeisKey: String = "") {
             mealKeyConfigured = defaultNeisKey.isNotBlank(),
             initialSetupPending = data[initialSetupKey] ?: false,
             notificationSetupPending = data[notificationSetupKey] ?: (data[initialSetupKey] ?: false),
-            timetableNotification = readNotification(data, NotificationKind.TIMETABLE),
-            mealNotification = readNotification(data, NotificationKind.MEALS),
+            alarms = AlarmPreferences.read(data),
             widgetPalette = runCatching { WidgetPalette.valueOf(data[stringPreferencesKey("widget_palette")].orEmpty()) }.getOrDefault(WidgetPalette.APP),
         )
     }
@@ -98,46 +98,23 @@ class AppRepository(context: Context, private val defaultNeisKey: String = "") {
      * 출력: 없음(Unit).
      */
     suspend fun returnToMealSetup() { context.settings.edit { it[initialSetupKey] = true } }
-    /**
-     * 역할: 저장소에서 알림 설정을 읽는다.
-     * 입력: data: Preferences, kind: NotificationKind.
-     * 출력: DailyNotificationSettings 값.
-     */
-    private fun readNotification(data: Preferences, kind: NotificationKind) = DailyNotificationSettings(
-        enabled = data[booleanPreferencesKey("notification_${kind.key}_enabled")] ?: false,
-        minutes = (data[intPreferencesKey("notification_${kind.key}_minutes")] ?: kind.defaultMinutes).coerceIn(0, 1439),
-    )
-    /**
-     * 역할: 알림 사용 여부와 시각을 저장한다.
-     * 입력: kind: NotificationKind, enabled: Boolean?, minutes: Int?.
-     * 출력: 없음(Unit).
-     */
-    suspend fun updateNotification(kind: NotificationKind, enabled: Boolean? = null, minutes: Int? = null) {
-        require(minutes == null || minutes in 0..1439)
-        context.settings.edit {
-            enabled?.let { value -> it[booleanPreferencesKey("notification_${kind.key}_enabled")] = value }
-            minutes?.let { value -> it[intPreferencesKey("notification_${kind.key}_minutes")] = value }
-        }
+    suspend fun saveAlarm(alarm: DailyAlarm, isNew: Boolean = true) {
+        context.settings.edit { AlarmPreferences.save(it, alarm, isNew) }
     }
-    /**
-     * 역할: 해당 알림 시각의 발송 여부를 확인한다.
-     * 입력: kind: NotificationKind, date: LocalDate, minutes: Int.
-     * 출력: Boolean 값.
-     */
-    suspend fun notificationDelivered(kind: NotificationKind, date: LocalDate, minutes: Int): Boolean =
-        notificationDeliverySlot(date, minutes) in context.settings.data.first()[stringSetPreferencesKey("notification_${kind.key}_delivered_slots")].orEmpty()
-    /**
-     * 역할: 해당 알림 시각을 발송 완료로 기록한다.
-     * 입력: kind: NotificationKind, date: LocalDate, minutes: Int.
-     * 출력: 없음(Unit).
-     */
-    suspend fun markNotificationDelivered(kind: NotificationKind, date: LocalDate, minutes: Int) {
-        context.settings.edit { data ->
-            val key = stringSetPreferencesKey("notification_${kind.key}_delivered_slots")
-            data[key] = recordNotificationDelivery(data[key].orEmpty(), date, minutes)
-            // The old date-only record cannot identify which configured time was delivered.
-            data.remove(stringPreferencesKey("notification_${kind.key}_delivered"))
-        }
+
+    suspend fun deleteAlarm(id: String) {
+        context.settings.edit { AlarmPreferences.delete(it, id) }
+    }
+
+    suspend fun setAlarmEnabled(id: String, enabled: Boolean) {
+        context.settings.edit { AlarmPreferences.setEnabled(it, id, enabled) }
+    }
+
+    suspend fun notificationDelivered(id: String, date: LocalDate): Boolean =
+        AlarmPreferences.delivered(context.settings.data.first(), id, date)
+
+    suspend fun markNotificationDelivered(id: String, date: LocalDate) {
+        context.settings.edit { AlarmPreferences.markDelivered(it, id, date) }
     }
     /**
      * 역할: 앱 테마 설정을 저장한다.
@@ -181,15 +158,34 @@ class AppRepository(context: Context, private val defaultNeisKey: String = "") {
      * 출력: TimetableSnapshot? 값.
      */
     suspend fun cached(selection: ClassSelection, week: Int): TimetableSnapshot? =
-        cachedTimetableSnapshot(database.snapshots().forClass(selection.school.code, selection.grade, selection.classNumber)
-            .mapNotNull { runCatching { json.decodeFromString<TimetableSnapshot>(it.json) }.getOrNull() }, selection, week)
+        cachedTimetableSnapshot(classSnapshots(selection), selection, week)
+
+    private suspend fun classSnapshots(selection: ClassSelection): List<TimetableSnapshot> =
+        database.snapshots().forClass(selection.school.code, selection.grade, selection.classNumber)
+            .mapNotNull { runCatching { json.decodeFromString<TimetableSnapshot>(it.json) }.getOrNull() }
     /**
      * 역할: 시간표 자료를 새로 조회해 저장한다.
      * 입력: selection: ClassSelection, week: Int.
      * 출력: TimetableSnapshot 값.
      */
-    suspend fun refresh(selection: ClassSelection, week: Int): TimetableSnapshot {
-        val snapshot = client.fetch(selection, week)
+    suspend fun refresh(selection: ClassSelection, week: Int): TimetableSnapshot =
+        saveSnapshot(selection, client.fetch(selection, week))
+
+    suspend fun cachedForDate(selection: ClassSelection, date: LocalDate): TimetableSnapshot? {
+        val today = schoolToday()
+        if (date >= today) return cachedTimetableSnapshotForDate(classSnapshots(selection), selection, date, today)
+        // Opening an older notification can show an archived period outside the current catalog.
+        val start = weekStart(date).toString()
+        val entity = database.snapshots().find(selection.school.code, selection.grade, selection.classNumber, start)
+            ?: return null
+        return runCatching { json.decodeFromString<TimetableSnapshot>(entity.json) }.getOrNull()
+            ?.takeIf { it.selection == selection && it.weekStart == start }
+    }
+
+    suspend fun refreshForDate(selection: ClassSelection, date: LocalDate): TimetableSnapshot =
+        saveSnapshot(selection, client.fetchForDate(selection, date))
+
+    private suspend fun saveSnapshot(selection: ClassSelection, snapshot: TimetableSnapshot): TimetableSnapshot {
         database.snapshots().save(SnapshotEntity(selection.school.code, selection.grade, selection.classNumber,
             snapshot.weekStart, json.encodeToString(snapshot)))
         cacheEvents.tryEmit(Unit)

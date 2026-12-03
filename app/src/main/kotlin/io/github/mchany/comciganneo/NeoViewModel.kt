@@ -8,10 +8,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.time.LocalDate
 
+data class AlarmEditor(val alarm: DailyAlarm, val isNew: Boolean)
+
 data class NeoState(
     val initializing: Boolean = true,
     val preferences: AppPreferences = AppPreferences(),
     val week: Int = 0,
+    val timetableDate: LocalDate? = null,
     val snapshot: TimetableSnapshot? = null,
     val loading: Boolean = false,
     val error: String? = null,
@@ -24,6 +27,9 @@ data class NeoState(
     val setupError: String? = null,
     val meal: MealState = MealState(),
     val notificationSetupSaving: Boolean = false,
+    val alarmEditor: AlarmEditor? = null,
+    val alarmSaving: Boolean = false,
+    val alarmError: String? = null,
 ) {
     val mealSchool: NeisSchoolRef? get() = preferences.mealSchool
 }
@@ -49,7 +55,7 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
                 if (first || previous?.school?.code != preferences.selection?.school?.code ||
                     previousMealSchool != mutable.value.mealSchool || previousKey != preferences.mealKeyConfigured) {
                     mealJob?.cancel(); mealSearchJob?.cancel()
-                    mutable.update { it.copy(meal = MealState()) }
+                    mutable.update { it.copy(meal = if (first) MealState(date = it.meal.date) else MealState()) }
                     loadMeals()
                 }
             }
@@ -124,8 +130,22 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
      */
     fun week(week: Int) {
         require(week in 0..1)
-        if (week == mutable.value.week) return
-        mutable.update { it.copy(week = week) }; load()
+        if (week == mutable.value.week && mutable.value.timetableDate == null) return
+        mutable.update { it.copy(week = week, timetableDate = null) }; load()
+    }
+
+    fun showTimetableDate(date: LocalDate) {
+        if (date == mutable.value.timetableDate) return
+        mutable.update { it.copy(timetableDate = date) }
+        load()
+    }
+
+    /** The retained ViewModel already has this state on rotation. Seed a new one before its first load. */
+    fun restoreCalendarSelection(week: Int, timetableDate: LocalDate?, mealDate: LocalDate?) {
+        if (mutable.value.initializing) mutable.update {
+            it.copy(week = week.coerceIn(0, 1), timetableDate = timetableDate,
+                meal = it.meal.copy(date = (mealDate ?: schoolToday()).toString()))
+        }
     }
     /**
      * 역할: 시간표를 강제로 다시 조회한다.
@@ -142,6 +162,7 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
         val today = schoolToday()
         if (today != lastToday) {
             val wasToday = mutable.value.meal.date == lastToday.toString()
+            if (mutable.value.timetableDate == lastToday) mutable.update { it.copy(timetableDate = null, week = 0) }
             lastToday = today
             if (wasToday) mutable.update { it.copy(meal = it.meal.copy(date = today.toString())) }
         }
@@ -149,8 +170,9 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
         if (!meal.loading && mutable.value.mealSchool != null && mutable.value.preferences.mealKeyConfigured &&
             meal.snapshot?.isFresh(LocalDate.parse(meal.date)) != true) loadMeals()
         val snapshot = mutable.value.snapshot
+        if (isArchivedWeek(mutable.value.timetableDate)) return
         if (!mutable.value.loading && mutable.value.preferences.selection != null &&
-            (snapshot == null || !snapshot.isFreshTimetable(mutable.value.week))) load()
+            (snapshot == null || !isFresh(snapshot, mutable.value.week, mutable.value.timetableDate))) load()
     }
     /**
      * 역할: 위젯 렌더링에 필요한 저장 설정과 시간표 및 급식 자료를 읽는다.
@@ -161,20 +183,35 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
         loadJob?.cancel()
         val selection = mutable.value.preferences.selection ?: return
         val week = mutable.value.week
+        val date = mutable.value.timetableDate
         loadJob = viewModelScope.launch {
             mutable.update { it.copy(loading = true, error = null, snapshot = null) }
             try {
-                val cache = repository.cached(selection, week)
+                val cache = if (date == null) repository.cached(selection, week) else repository.cachedForDate(selection, date)
+                if (isArchivedWeek(date)) {
+                    mutable.update { it.copy(snapshot = cache, loading = false,
+                        error = if (cache == null) "해당 날짜에 저장된 시간표가 없어요." else null) }
+                    return@launch
+                }
                 mutable.update { it.copy(snapshot = cache) }
-                if (!force && cache?.isFreshTimetable(week) == true) {
+                if (!force && cache != null && isFresh(cache, week, date)) {
                     mutable.update { it.copy(loading = false) }; return@launch
                 }
-                val snapshot = repository.refresh(selection, week)
+                val snapshot = if (date == null) repository.refresh(selection, week) else repository.refreshForDate(selection, date)
                 mutable.update { it.copy(snapshot = snapshot, loading = false) }
             } catch (e: CancellationException) { throw e }
-              catch (e: Exception) { mutable.update { it.copy(loading = false, error = userMessage(e)) } }
+              catch (e: Exception) {
+                val withdrawn = date != null && date >= schoolToday() && isConfirmedUnpublished(e)
+                mutable.update { it.copy(snapshot = if (withdrawn) null else it.snapshot, loading = false, error = userMessage(e)) }
+            }
         }
     }
+    private fun isFresh(snapshot: TimetableSnapshot, week: Int, date: LocalDate?): Boolean {
+        if (date == null) return snapshot.isFreshTimetable(week)
+        return snapshot.isFreshTimetableForDate(date)
+    }
+
+    private fun isArchivedWeek(date: LocalDate?): Boolean = date != null && date < weekStart(schoolToday())
     /**
      * 역할: 화면 설정 변경을 실행하고 오류 상태를 갱신한다.
      * 입력: block: suspend () -> Unit.
@@ -211,18 +248,48 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
      * 출력: 없음(Unit).
      */
     fun widgetPalette(palette: WidgetPalette) = setting { repository.widgetPalette(palette) }
-    /**
-     * 역할: 해당 종류의 알림 사용 여부를 저장한다.
-     * 입력: kind: NotificationKind, enabled: Boolean.
-     * 출력: 없음(Unit).
-     */
-    fun notificationEnabled(kind: NotificationKind, enabled: Boolean) = setting { repository.updateNotification(kind, enabled = enabled) }
-    /**
-     * 역할: 해당 종류의 알림 시각을 저장한다.
-     * 입력: kind: NotificationKind, minutes: Int.
-     * 출력: 없음(Unit).
-     */
-    fun notificationTime(kind: NotificationKind, minutes: Int) = setting { repository.updateNotification(kind, minutes = minutes) }
+    fun editAlarm(alarm: DailyAlarm, isNew: Boolean) {
+        if (mutable.value.alarmSaving) return
+        mutable.update { it.copy(alarmEditor = AlarmEditor(alarm, isNew), alarmError = null) }
+    }
+
+    fun closeAlarmEditor() {
+        if (!mutable.value.alarmSaving) mutable.update { it.copy(alarmEditor = null, alarmError = null) }
+    }
+
+    fun clearAlarmEditorError() {
+        mutable.update {
+            if (it.alarmEditor != null && !it.alarmSaving) it.copy(alarmError = null) else it
+        }
+    }
+
+    fun saveAlarm(minutes: Int, target: NotificationTarget) {
+        val editor = mutable.value.alarmEditor ?: return
+        changeAlarm { repository.saveAlarm(editor.alarm.copy(minutes = minutes, target = target), isNew = editor.isNew) }
+    }
+
+    fun deleteAlarm() {
+        val editor = mutable.value.alarmEditor ?: return
+        if (!editor.isNew) changeAlarm { repository.deleteAlarm(editor.alarm.id) }
+    }
+
+    fun setAlarmEnabled(id: String, enabled: Boolean) = changeAlarm { repository.setAlarmEnabled(id, enabled) }
+
+    private fun changeAlarm(write: suspend () -> Unit) {
+        if (mutable.value.alarmSaving) return
+        mutable.update { it.copy(alarmSaving = true, alarmError = null) }
+        viewModelScope.launch {
+            try {
+                write()
+                mutable.update { it.copy(alarmEditor = null, alarmSaving = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = (e as? IllegalArgumentException)?.message ?: "알림 설정을 저장하지 못했어요. 다시 시도해 주세요."
+                mutable.update { it.copy(alarmSaving = false, alarmError = message) }
+            }
+        }
+    }
     /**
      * 역할: 초기 급식 학교 설정 단계로 돌아간다.
      * 입력: 없음.

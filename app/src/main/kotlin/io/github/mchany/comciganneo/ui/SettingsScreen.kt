@@ -60,7 +60,10 @@ internal fun SettingsScreen(state: NeoState, viewModel: NeoViewModel) {
             SettingsGroup("급식") { MealSettings(state, viewModel) }
         }
         item {
-            SettingsGroup("알림") { NotificationSettings(state, viewModel) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("알림", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                NotificationSettings(state, viewModel)
+            }
         }
         item {
             SettingsGroup("위젯") { WidgetSettings(state, viewModel) }

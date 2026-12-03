@@ -30,15 +30,25 @@ private val DateLabel = DateTimeFormatter.ofPattern("M월 d일 EEEE", Korean)
  * 입력: viewModel: NeoViewModel, notificationTarget: String?, notificationEvent: Int.
  * 출력: 없음(Unit).
  */
-fun NeoApp(viewModel: NeoViewModel, notificationTarget: String? = null, notificationEvent: Int = 0) {
+fun NeoApp(viewModel: NeoViewModel, notificationTarget: String? = null, notificationEvent: Int = 0, notificationDate: String? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(NeoTab.TODAY) }
     var detail by remember { mutableStateOf<LessonSlot?>(null) }
     var now by remember { mutableStateOf(ZonedDateTime.now(SchoolZone)) }
-    LaunchedEffect(notificationEvent) {
+    LaunchedEffect(notificationEvent, state.initializing) {
+        if (state.initializing) return@LaunchedEffect
+        val date = notificationDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (notificationTarget != null) {
+            detail = null
+            if (state.meal.connecting) viewModel.closeMealConnection()
+            if (state.alarmEditor != null) viewModel.closeAlarmEditor()
+        }
         when (notificationTarget) {
-            "timetable" -> { tab = NeoTab.TODAY; viewModel.week(0) }
-            "meals" -> { tab = NeoTab.MEALS; viewModel.mealDate(schoolToday()) }
+            "timetable" -> {
+                tab = if (date == null || date == schoolToday()) NeoTab.TODAY else NeoTab.WEEK
+                if (date == null) viewModel.week(0) else viewModel.showTimetableDate(date)
+            }
+            "meals" -> { tab = NeoTab.MEALS; viewModel.mealDate(date ?: schoolToday()) }
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
