@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,12 @@ internal fun SetupScreen(state: NeoState, viewModel: NeoViewModel) {
             if (canClose) IconButton(onClick = viewModel::closeSetup) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "돌아가기") }
         })
     }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(
+            Modifier.padding(padding).fillMaxSize()
+                .testTag(if (state.searching) "school-setup-loading" else "school-setup-ready"),
+            contentPadding = PaddingValues(24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
             item {
                 Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Icon(Icons.Rounded.CalendarMonth, null, Modifier.padding(20.dp).size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -60,7 +66,9 @@ internal fun SetupScreen(state: NeoState, viewModel: NeoViewModel) {
                     modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("학교 검색") }
             }
             if (state.searching) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            state.setupError?.let { error -> item { MessageCard(error) } }
+            state.setupError?.let { error ->
+                item { Box(Modifier.testTag("school-setup-error")) { MessageCard(error) } }
+            }
             if (state.candidate != null && state.classCounts.isNotEmpty()) {
                 item {
                     Card(shape = RoundedCornerShape(24.dp)) {
@@ -71,16 +79,26 @@ internal fun SetupScreen(state: NeoState, viewModel: NeoViewModel) {
                                 NumberPicker("학년", grade, state.classCounts.indices.map { it + 1 }.filter { state.classCounts[it - 1] > 0 }, Modifier.weight(1f)) { grade = it }
                                 NumberPicker("반", classNumber, (1..(state.classCounts.getOrNull(grade - 1) ?: 0)).toList(), Modifier.weight(1f)) { classNumber = it }
                             }
-                            Button(onClick = { viewModel.select(grade, classNumber) }, modifier = Modifier.fillMaxWidth()) { Text("이 학급으로 시작") }
+                            Button(
+                                onClick = { viewModel.select(grade, classNumber) },
+                                modifier = Modifier.fillMaxWidth().testTag("school-setup-start-class"),
+                            ) { Text("이 학급으로 시작") }
                         }
                     }
                 }
             } else {
                 if (state.searched && state.searchResults.isEmpty() && !state.searching) item {
-                    Text("검색된 학교가 없어요. 학교 이름을 줄여서 검색해 보세요.")
+                    Text(
+                        "검색된 학교가 없어요. 학교 이름을 줄여서 검색해 보세요.",
+                        modifier = Modifier.testTag("school-setup-error"),
+                    )
                 }
                 items(state.searchResults, key = { it.code }) { school ->
-                    OutlinedCard(onClick = { viewModel.candidate(school) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    OutlinedCard(
+                        onClick = { viewModel.candidate(school) },
+                        modifier = Modifier.fillMaxWidth().testTag("school-setup-result"),
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
                         ListItem(headlineContent = { Text(school.name) }, supportingContent = { Text(school.region) },
                             trailingContent = { Icon(Icons.Rounded.ChevronRight, null) })
                     }
