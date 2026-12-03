@@ -13,7 +13,7 @@ import androidx.core.net.toUri
 import io.github.mchany.comciganneo.R
 import io.github.mchany.comciganneo.model.WidgetKind
 
-data class WidgetRow(val kicker: String = "", val title: String = "", val body: String = "", val meta: String = "", val highlighted: Boolean = false,
+data class WidgetRow(val kicker: String = "", val title: String = "", val body: String, val meta: String = "", val highlighted: Boolean = false,
     val secondary: String = "")
 
 /**
@@ -21,7 +21,7 @@ data class WidgetRow(val kicker: String = "", val title: String = "", val body: 
  * 입력: 위젯 자료, 종류, 표시 구역, 2×2 시간표의 간결한 표시 여부.
  * 출력: List<WidgetRow> 값.
  */
-fun widgetRows(data: WidgetData, kind: WidgetKind, section: String = "all", compact: Boolean = false): List<WidgetRow> = when (kind) {
+fun widgetRows(data: WidgetData, kind: WidgetKind, section: String, compact: Boolean): List<WidgetRow> = when (kind) {
     WidgetKind.TIMETABLE -> data.lessons.map { slot -> WidgetRow(kicker = slot.period.toString(),
         body = listOfNotNull(slot.current?.subject, slot.current?.teacher?.takeIf { !compact && data.preferences.showTeachers && it.isNotBlank() }).joinToString(" "),
         meta = slot.startTime?.let { "$it 시작" }.orEmpty(), highlighted = slot.period == data.focus.lesson?.period,
@@ -56,7 +56,7 @@ internal object WidgetCollection {
      * 입력: 컨텍스트, 행 자료, 위젯 색상·종류·구역, 간결한 표시 여부.
      * 출력: RemoteViews 값.
      */
-    fun rowView(context: Context, row: WidgetRow, colors: WidgetColors, kind: WidgetKind, section: String, compact: Boolean = false): RemoteViews {
+    fun rowView(context: Context, row: WidgetRow, colors: WidgetColors, kind: WidgetKind, section: String, compact: Boolean): RemoteViews {
         val layout = if (kind == WidgetKind.TIMETABLE) {
             if (compact) R.layout.widget_timetable_compact_row_m3 else R.layout.widget_timetable_row_m3
         }
