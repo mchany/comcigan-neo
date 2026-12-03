@@ -28,6 +28,17 @@ class EmulatorSmokeTest {
             compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
     }
+    private fun scrollToSchoolSetupItem(matcher: SemanticsMatcher) {
+        val ready = "school-setup-ready"
+        val failure = hasTestTag("school-setup-error")
+        waitFor(hasTestTag(ready))
+        compose.onNodeWithTag(ready).performScrollToNode(matcher or failure)
+        val errors = compose.onAllNodes(failure)
+        check(errors.fetchSemanticsNodes().isEmpty()) {
+            errors.onFirst().printToString()
+        }
+    }
+
     /**
      * 역할: 현재 테스트 화면을 지정한 파일 이름으로 저장한다.
      * 입력: name: String.
@@ -66,20 +77,27 @@ class EmulatorSmokeTest {
             compose.onNodeWithText("설정").performClick()
             compose.onNodeWithText("변경").performClick()
         }
-        compose.onNode(hasSetTextAction()).performTextReplacement("중일고등학교")
+        val schoolName = "중일고등학교"
+        compose.onNode(hasSetTextAction()).performTextReplacement(schoolName)
         compose.onNodeWithText("학교 검색").performClick()
-        waitFor(hasText("중일고등학교"))
-        compose.onNodeWithText("중일고등학교").performScrollTo().performClick()
-        waitFor(hasText("이 학급으로 시작"))
-        compose.onNodeWithText("이 학급으로 시작").performScrollTo().performClick()
+        val schoolResult = hasTestTag("school-setup-result") and hasText(schoolName)
+        scrollToSchoolSetupItem(schoolResult)
+        compose.onNode(schoolResult).performClick()
+        val startClass = hasTestTag("school-setup-start-class")
+        scrollToSchoolSetupItem(startClass)
+        compose.onNode(startClass).performClick()
         waitFor(hasText("급식 학교 선택") or hasText("오늘"))
         if (compose.onAllNodesWithText("급식 학교 선택").fetchSemanticsNodes().isNotEmpty()) {
             screenshot("00-meal-setup")
-            val mealSchoolResult = hasText("중일고등학교") and hasClickAction() and !hasSetTextAction()
-            waitFor(mealSchoolResult)
-            compose.onNode(mealSchoolResult).performScrollTo().performClick()
-            waitFor(hasText("이 학교 연결"))
-            compose.onNodeWithText("이 학교 연결").performClick()
+            if (BuildConfig.NEIS_API_KEY.isBlank()) {
+                compose.onNodeWithText("나중에 설정").performScrollTo().performClick()
+            } else {
+                val mealSchoolResult = hasText(schoolName) and hasClickAction() and !hasSetTextAction()
+                waitFor(mealSchoolResult)
+                compose.onNode(mealSchoolResult).performScrollTo().performClick()
+                waitFor(hasText("이 학교 연결"))
+                compose.onNodeWithText("이 학교 연결").performClick()
+            }
         }
         waitFor(hasText("초기 설정 · 3/3") or hasText("오늘"))
         if (compose.onAllNodesWithText("초기 설정 · 3/3").fetchSemanticsNodes().isNotEmpty()) {

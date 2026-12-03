@@ -5,16 +5,18 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.os.SystemClock
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.github.mchany.comciganneo.data.*
 import io.github.mchany.comciganneo.model.*
 import io.github.mchany.comciganneo.notifications.*
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +36,37 @@ import java.util.concurrent.TimeUnit
 /** Start with cleared .smoke data and exact-alarm access; POST_NOTIFICATIONS starts denied. */
 @RunWith(AndroidJUnit4::class)
 class NotificationUiTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val compose = createEmptyComposeRule()
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    private fun resumedActivity(): MainActivity? =
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>().singleOrNull()
+
+    private fun recreateActivity() {
+        val previous = compose.runOnIdle { checkNotNull(resumedActivity()).also { it.recreate() } }
+        compose.waitUntil(30_000) {
+            var recreated = false
+            instrumentation.runOnMainSync {
+                val current = resumedActivity()
+                recreated = previous.isDestroyed && current != null && current !== previous
+            }
+            recreated
+        }
+    }
+
+    @After fun finishActivities() {
+        if (!instrumentation.targetContext.packageName.endsWith(".smoke")) return
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            Stage.values().filterNot { it == Stage.DESTROYED }
+                .flatMap { monitor.getActivitiesInStage(it) }
+                .filterIsInstance<MainActivity>()
+                .forEach { it.finish() }
+        }
+        instrumentation.waitForIdleSync()
+    }
+
     /**
      * 역할: 화면에서 지정한 요소나 문구가 나타날 때까지 기다린다.
      * 입력: matcher: SemanticsMatcher.
@@ -74,10 +107,13 @@ class NotificationUiTest {
      * 출력: 없음(Unit).
      */
     @Test fun permissionTimesBackgroundDeliveryAndTapDestinations() = runBlocking<Unit> {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".smoke"))
         val repository = (context.applicationContext as NeoApplication).repository
+        check(repository.preferences.first().mealKeyConfigured) {
+            "Build the isolated APK with a synthetic NEIS key for the cached meal notifications"
+        }
+        instrumentation.startActivitySync(Intent.makeMainActivity(ComponentName(context, MainActivity::class.java)))
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancelAll()
         val today = schoolToday()
@@ -133,7 +169,7 @@ class NotificationUiTest {
         assertTrue(mealAlarm in repository.preferences.first().alarms)
 
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        compose.activityRule.scenario.recreate()
+        recreateActivity()
         waitFor(hasText("설정"))
         compose.onNodeWithText("설정").performClick()
         showGroup(NotificationKind.TIMETABLE)
@@ -184,7 +220,17 @@ class NotificationUiTest {
         val scheduler = DailyNotificationScheduler(context)
         assertTrue("Grant SCHEDULE_EXACT_ALARM to the isolated test package", scheduler.canScheduleExactly())
         scheduler.synchronize(repository.preferences.first())
-        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        val background = compose.runOnIdle {
+            checkNotNull(resumedActivity()).also { check(it.moveTaskToBack(true)) }
+        }
+        compose.waitUntil(30_000) {
+            var stopped = false
+            instrumentation.runOnMainSync {
+                val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                stopped = background in monitor.getActivitiesInStage(Stage.STOPPED)
+            }
+            stopped
+        }
         val alarmIntent = Intent(context, DailyAlarmReceiver::class.java).setAction("${context.packageName}.daily.minute")
             .putExtra("date", today.toString()).putExtra("minutes", minutes)
         val alarm = PendingIntent.getBroadcast(context, 7231, alarmIntent,
@@ -237,7 +283,7 @@ class NotificationUiTest {
         compose.onNodeWithTag("alarm-switch-${timetableAlarm.id}").performScrollTo().performClick()
         eventually { manager.activeNotifications.none { it.tag == timetableAlarm.id } }
         assertTrue(manager.activeNotifications.any { it.tag == nextMeal.id })
-        compose.activityRule.scenario.recreate()
+        recreateActivity()
         waitFor(hasText("설정"))
         compose.onNodeWithText("설정").performClick()
         showGroup(NotificationKind.TIMETABLE)
