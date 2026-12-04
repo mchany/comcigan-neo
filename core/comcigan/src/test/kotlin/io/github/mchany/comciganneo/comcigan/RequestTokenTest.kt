@@ -29,14 +29,16 @@ internal object TokenFixtures {
         var key=CryptoJS.enc.Hex.parse('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f');
         CryptoJS.AES.decrypt({ciphertext:binary[2]},key);
     """.trimIndent()
-    fun encrypt(json: String, format: String = "enc5"): String {
+    fun encrypt(json: String, format: String = "enc5"): String = encrypt(json.encodeToByteArray(), format)
+
+    fun encrypt(plaintext: ByteArray, format: String = "enc5"): String {
         // Transport fixtures only; crypto correctness is covered by independent fixed .NET vectors.
         val iv = ByteArray(16) { it.toByte() }
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
             init(Cipher.ENCRYPT_MODE,SecretKeySpec(key,"AES"),IvParameterSpec(iv))
         }
         val b64 = Base64.getEncoder()
-        val body = "$format:" + b64.encodeToString(iv) + ":" + b64.encodeToString(cipher.doFinal(json.toByteArray(Charsets.UTF_8)))
+        val body = "$format:" + b64.encodeToString(iv) + ":" + b64.encodeToString(cipher.doFinal(plaintext))
         val mac = Mac.getInstance("HmacSHA256").apply {
             init(SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(key),"HmacSHA256"))
         }
