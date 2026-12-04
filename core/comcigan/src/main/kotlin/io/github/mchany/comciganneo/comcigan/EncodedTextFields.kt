@@ -18,6 +18,8 @@ class EncodedTextFields private constructor(
      */
     override fun toString(): String = "EncodedTextFields([redacted])"
 
+    internal fun timetableInputFields(): Set<String> = setOf(startField, timesField, "지역명", "학교명")
+
     /**
      * 역할: Base64와 반복 바이트 XOR을 해제하고 CP949를 엄격히 디코딩한다.
      * 입력: 인코딩된 JSON 문자열 또는 빈 값.
