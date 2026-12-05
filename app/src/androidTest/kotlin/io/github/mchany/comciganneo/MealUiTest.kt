@@ -12,6 +12,7 @@ import io.github.mchany.comciganneo.model.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,6 +111,16 @@ class MealUiTest {
         screenshot("meal-04-recreated-dark")
         compose.onNodeWithText("설정", useUnmergedTree = false).performClick()
         compose.onNodeWithText("연결 관리").performScrollTo().assertIsDisplayed()
+        val settings = compose.onNodeWithTag("settings-list")
+        val navigation = compose.onNodeWithText("설정", useUnmergedTree = false)
+        assertTrue("Settings must extend behind the floating navigation",
+            settings.fetchSemanticsNode().boundsInRoot.bottom > navigation.fetchSemanticsNode().boundsInRoot.bottom)
+        val lastItem = hasText("오픈소스 고지")
+        settings.performScrollToNode(lastItem)
+        compose.onNode(lastItem).assertIsDisplayed()
+        assertTrue("The last item must be reachable above the floating navigation",
+            compose.onNode(lastItem).fetchSemanticsNode().boundsInRoot.bottom <
+                navigation.fetchSemanticsNode().boundsInRoot.top)
         compose.onNodeWithText("나이스 인증키 설정").assertDoesNotExist()
         compose.onNodeWithText("나이스 인증키 변경").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)

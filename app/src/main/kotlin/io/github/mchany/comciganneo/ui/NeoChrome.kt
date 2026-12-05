@@ -103,8 +103,12 @@ internal fun NeoNavigation(tab: NeoTab, rail: Boolean, select: (NeoTab) -> Unit)
     } else {
         BoxWithConstraints(
             Modifier.fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .padding(vertical = 8.dp),
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                        .add(WindowInsets(bottom = 8.dp))
+                        .union(WindowInsets(bottom = 20.dp)),
+                )
+                .padding(top = 8.dp),
         ) {
             val horizontalPadding = ((maxWidth - 48.dp * items.size) / 2)
                 .coerceIn(0.dp, 16.dp)
