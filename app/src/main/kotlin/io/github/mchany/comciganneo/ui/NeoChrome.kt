@@ -3,6 +3,7 @@ package io.github.mchany.comciganneo.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,32 +52,76 @@ internal fun NeoAppBar(selection: ClassSelection, compact: Boolean, openSetup: (
  */
 internal fun NeoNavigation(tab: NeoTab, rail: Boolean, select: (NeoTab) -> Unit) {
     val fontScale = LocalDensity.current.fontScale
-    val barHeight = (28f + 16f * fontScale).coerceAtLeast(56f).dp
     val items = listOf(Triple(NeoTab.TODAY, "오늘", Icons.Rounded.Today),
         Triple(NeoTab.WEEK, "주간", Icons.Rounded.CalendarViewWeek),
         Triple(NeoTab.MEALS, "급식", Icons.Rounded.Restaurant), Triple(NeoTab.SETTINGS, "설정", Icons.Rounded.Settings))
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        /**
-         * 역할: 화면 이동에 필요한 탭과 선택 항목 정보를 전달한다.
-         * 입력: item: Triple<NeoTab, String, androidx.compose.ui.graphics.vector.ImageVector>, modifier: Modifier.
-         * 출력: 없음(Unit).
-         */
-        @Composable fun Destination(item: Triple<NeoTab, String, androidx.compose.ui.graphics.vector.ImageVector>, modifier: Modifier) {
-            val selected = tab == item.first
-            Column(modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(item.first) }),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                if (!rail || fontScale <= 1.4f) Surface(shape = RoundedCornerShape(20.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
-                    Icon(item.third, null, Modifier.padding(horizontal = 15.dp, vertical = 3.dp).size(22.dp))
+    @Composable
+    fun Destination(
+        item: Triple<NeoTab, String, androidx.compose.ui.graphics.vector.ImageVector>,
+        modifier: Modifier,
+    ) {
+        val selected = tab == item.first
+        Column(
+            modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(item.first) })
+                .padding(vertical = if (rail) 0.dp else 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (!rail || fontScale <= 1.4f) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                ) {
+                    Icon(
+                        item.third,
+                        contentDescription = null,
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 3.dp).size(22.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
-                Text(item.second, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                item.second,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    val containerColor = MaterialTheme.colorScheme.surfaceContainer
+    if (rail) {
+        Surface(color = containerColor) {
+            Column(
+                Modifier.width(72.dp).fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)),
+            ) {
+                items.forEach { Destination(it, Modifier.weight(1f).fillMaxWidth()) }
             }
         }
-        if (rail) Column(Modifier.width(72.dp).fillMaxHeight()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))) {
-            items.forEach { Destination(it, Modifier.weight(1f).fillMaxWidth()) }
-        } else Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).height(barHeight)) {
-            items.forEach { Destination(it, Modifier.weight(1f).fillMaxHeight()) }
+    } else {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                        .add(WindowInsets(bottom = 8.dp))
+                        .union(WindowInsets(bottom = 20.dp)),
+                )
+                .padding(top = 8.dp),
+        ) {
+            val horizontalPadding = ((maxWidth - 48.dp * items.size) / 2)
+                .coerceIn(0.dp, 16.dp)
+            Surface(
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                shape = CircleShape,
+                color = containerColor,
+                shadowElevation = 3.dp,
+            ) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).height(IntrinsicSize.Min)) {
+                    items.forEach { Destination(it, Modifier.weight(1f).fillMaxHeight()) }
+                }
+            }
         }
     }
 }

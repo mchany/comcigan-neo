@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import io.github.mchany.comciganneo.BuildConfig
 import io.github.mchany.comciganneo.NeoState
 import io.github.mchany.comciganneo.NeoViewModel
@@ -29,11 +30,15 @@ import io.github.mchany.comciganneo.model.ThemeMode
  * 입력: state: NeoState, viewModel: NeoViewModel.
  * 출력: 없음(Unit).
  */
-internal fun SettingsScreen(state: NeoState, viewModel: NeoViewModel) {
+internal fun SettingsScreen(state: NeoState, viewModel: NeoViewModel, navigationClearance: Dp = 0.dp) {
     val uriHandler = LocalUriHandler.current
     var clearDialog by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.testTag("settings-list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("settings-list"),
+        contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + navigationClearance),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
         item { Text("내게 맞게", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
         item {
             SettingsGroup("학교·학급") {

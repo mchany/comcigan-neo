@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import io.github.mchany.comciganneo.NeoState
 import io.github.mchany.comciganneo.NeoViewModel
 import io.github.mchany.comciganneo.model.*
@@ -38,12 +39,16 @@ private val MealSyncLabel = DateTimeFormatter.ofPattern("M.d HH:mm", Locale.KORE
  * 입력: state: NeoState, viewModel: NeoViewModel.
  * 출력: 없음(Unit).
  */
-fun MealScreen(state: NeoState, viewModel: NeoViewModel) {
+fun MealScreen(state: NeoState, viewModel: NeoViewModel, navigationClearance: Dp = 0.dp) {
     val date = LocalDate.parse(state.meal.date)
     var type by rememberSaveable { mutableStateOf(MealType.LUNCH) }
     var showDate by rememberSaveable { mutableStateOf(false) }
     val uri = LocalUriHandler.current
-    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + navigationClearance),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         item { Text("오늘은 무슨 메뉴?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
         if (state.mealSchool == null) item {
             Text("설정 탭의 급식 > 연결 관리에서 급식 학교를 선택해 주세요.")
