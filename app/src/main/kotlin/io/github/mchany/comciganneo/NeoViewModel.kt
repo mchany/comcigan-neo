@@ -82,6 +82,7 @@ class NeoViewModel(private val repository: AppRepository) : ViewModel() {
      * 출력: 없음(Unit).
      */
     fun search(query: String) {
+        if (mutable.value.searching) return
         searchJob?.cancel(); candidateJob?.cancel()
         if (query.trim().length < 2) {
             mutable.update { it.copy(setupError = "학교 이름을 두 글자 이상 입력해 주세요.") }; return

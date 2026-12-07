@@ -80,7 +80,7 @@ class EmulatorSmokeTest {
         val schoolName = "중일고등학교"
         compose.onNode(hasSetTextAction()).performTextReplacement(schoolName)
         compose.onNodeWithText("학교 검색").performClick()
-        val schoolResult = hasTestTag("school-setup-result") and hasText(schoolName)
+        val schoolResult = hasText(schoolName) and !hasSetTextAction()
         scrollToSchoolSetupItem(schoolResult)
         compose.onNode(schoolResult).performClick()
         val startClass = hasTestTag("school-setup-start-class")
@@ -139,5 +139,16 @@ class EmulatorSmokeTest {
         compose.activityRule.scenario.recreate()
         waitFor(hasTestTag("today-viewport"))
         screenshot("07-recreated")
+
+        compose.onNodeWithText("설정", useUnmergedTree = false).performClick()
+        compose.onNodeWithText("변경").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement(schoolName)
+        compose.onNodeWithText("학교 검색").performClick()
+        waitFor(schoolResult)
+        compose.onNode(schoolResult).assertIsDisplayed()
+        compose.onNodeWithContentDescription("돌아가기").performClick()
+        compose.onNodeWithText("변경").performClick()
+        compose.onNodeWithText("우리 반의 하루,\n한눈에.").assertIsDisplayed()
+        compose.onNodeWithTag("school-setup-result").assertDoesNotExist()
     }
 }
