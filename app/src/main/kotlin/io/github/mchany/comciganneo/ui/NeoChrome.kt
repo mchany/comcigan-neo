@@ -1,5 +1,6 @@
 package io.github.mchany.comciganneo.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -12,7 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,42 +58,65 @@ internal fun NeoNavigation(tab: NeoTab, rail: Boolean, select: (NeoTab) -> Unit)
     val items = listOf(Triple(NeoTab.TODAY, "오늘", Icons.Rounded.Today),
         Triple(NeoTab.WEEK, "주간", Icons.Rounded.CalendarViewWeek),
         Triple(NeoTab.MEALS, "급식", Icons.Rounded.Restaurant), Triple(NeoTab.SETTINGS, "설정", Icons.Rounded.Settings))
+    val colors = MaterialTheme.colorScheme
+    val containerColor = colors.surfaceContainer
+    val selectionColor = if (containerColor.luminance() < 0.5f) {
+        colors.surfaceContainerLowest
+    } else {
+        colors.surfaceContainerHigh
+    }
+
     @Composable
     fun Destination(
         item: Triple<NeoTab, String, androidx.compose.ui.graphics.vector.ImageVector>,
         modifier: Modifier,
     ) {
         val selected = tab == item.first
-        Column(
-            modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(item.first) })
-                .padding(vertical = if (rail) 0.dp else 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (!rail || fontScale <= 1.4f) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                ) {
+        val labelColor = if (selected) colors.primary else colors.onSurfaceVariant
+        Box(modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(item.first) })) {
+            val tabContent = if (rail) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(4.dp)
+            val highlight = if (selected && !rail) {
+                Modifier.background(selectionColor, CircleShape).testTag("floating-tab-selection")
+            } else {
+                Modifier
+            }
+            Column(
+                tabContent.then(highlight),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (rail && fontScale <= 1.4f) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (selected) colors.secondaryContainer else Color.Transparent,
+                    ) {
+                        Icon(
+                            item.third,
+                            contentDescription = null,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 3.dp).size(22.dp),
+                            tint = if (selected) colors.onSecondaryContainer else colors.onSurface,
+                        )
+                    }
+                } else if (!rail) {
                     Icon(
                         item.third,
                         contentDescription = null,
-                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 3.dp).size(22.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                        else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("floating-tab-icon-${item.second}")
+                            .padding(vertical = 3.dp).size(22.dp),
+                        tint = if (selected) labelColor else colors.onSurface,
                     )
                 }
+                Text(
+                    item.second,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = labelColor,
+                )
             }
-            Text(
-                item.second,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 
-    val containerColor = MaterialTheme.colorScheme.surfaceContainer
     if (rail) {
         Surface(color = containerColor) {
             Column(

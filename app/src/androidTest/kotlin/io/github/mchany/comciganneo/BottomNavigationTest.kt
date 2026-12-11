@@ -64,6 +64,17 @@ class BottomNavigationTest {
             tab.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
             tab.performClick()
             assertSelected(label)
+            val capsule = compose.onNodeWithTag("floating-tab-selection", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val labelBounds = compose.onNodeWithText(label, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val iconBounds = compose.onNodeWithTag("floating-tab-icon-$label", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val touchBounds = tab.fetchSemanticsNode().boundsInRoot
+            assertTrue(capsule.top > touchBounds.top && capsule.bottom < touchBounds.bottom)
+            assertTrue(capsule.left > touchBounds.left && capsule.right < touchBounds.right)
+            assertTrue(iconBounds.top >= capsule.top && labelBounds.bottom <= capsule.bottom)
+            assertTrue(labelBounds.top > iconBounds.top)
         }
     }
 
