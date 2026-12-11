@@ -14,6 +14,7 @@ GitHub 저장소 Settings → Environments에서 다음 환경을 **미리 생�
 | release-signing | ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD | ANDROID_CERT_SHA256 |
 | release-publishing | 없음 | 없음 |
 | release-readme | 없음 | 없음 |
+| release-page | PAGE_APP_PRIVATE_KEY | PAGE_APP_CLIENT_ID |
 
 키는 등록하지 않은 상태로 PR을 제공한다. Settings → 해당 Environment → Secrets/Variables에서 위 이름 그대로 등록한다.
 
@@ -50,24 +51,25 @@ main의 보호 규칙이 직접 쓰기를 금지하면 README 단계가 실패�
 
 ## 릴리즈 절차
 
-릴리즈 관련 정의는 `.github/workflows/release.yml` 하나로 관리한다. 검증은 check job, 빌드·서명·게시는 각각 격리된 job, README 직접 반영은 readme job으로 실행한다.
+릴리즈 관련 정의는 `.github/workflows/release.yml` 하나로 관리한다. 검증은 check job에서 실행하고 빌드·서명·게시를 각각 격리한다. 게시 성공 후 readme와 page가 각각 실행된다.
 
 검증한 버전 정보는 job 출력으로 준비 단계에 전달해 TOML 내보내기를 중복 실행하지 않는다. 릴리즈 APK job의 표시 이름은 Build release APK로 두어 Android CI의 build 검사와 구분한다.
 
 | 이벤트 | 실행 범위 |
 |---|---|
 | main 대상 PR | 시크릿 없는 릴리즈 설정·회귀 검증 |
-| main push | 검증 후 명시적인 chore: release 커밋만 빌드·서명·게시·README 직접 커밋 |
+| main push | 검증 후 명시적인 chore: release 커밋만 빌드·서명·게시·README 및 랜딩페이지 갱신 |
 | 수동 operation=release | main의 버전·태그 정합성 검사 후 릴리즈 파이프라인 |
 | 수동 operation=sync-readme | 최신 공개 릴리즈 안내만 main README에 직접 반영 |
+| 수동 operation=sync-page | 최신 공개 릴리즈를 확인한 뒤 랜딩페이지 갱신 및 운영 응답 검사 |
 
-PR 검증은 PR별 concurrency 그룹을 사용한다. 배포·README 쓰기는 release-production 그룹으로 직렬화한다. workflow_run 완료 이벤트를 사용하지 않는다.
+PR 검증은 PR별 concurrency 그룹을 사용한다. 릴리즈·README·랜딩페이지 쓰기는 release-production 그룹으로 직렬화한다.
 
 1. main 최신 기준의 릴리즈 준비 PR에서 release.toml의 version, version_code, summary, changes를 수정한다.
 2. 버전은 정식 X.Y.Z이며 version_code는 모든 기존 정식 배포보다 커야 한다. 다음 예시는 1.1.1 / 17이다.
 3. PR 제목을 정확히 chore: release 1.1.1로 작성하고 squash merge한다. GitHub의 (#PR번호) 접미사는 허용한다.
 4. main의 마지막 커밋 첫 줄이 이 규칙과 일치할 때만 자동 배포한다. 일반 chore, feat, docs 커밋은 배포하지 않는다.
-5. Actions Release에서 빌드 → 격리 서명 → 게시 → README 상태를 확인한다.
+5. Actions Release에서 빌드 → 격리 서명 → 게시 상태를 확인한다. 게시 이후 README와 랜딩페이지 job 결과를 확인한다.
 
 한 push에는 릴리즈 요청 한 개만 넣고 마지막 커밋으로 둔다. 한 번에 릴리즈 요청 하나씩 진행한다. concurrency는 진행 중 작업을 취소하지 않지만 기본 대기 슬롯은 한 개이므로 요청이 몰리면 오래된 대기 실행이 취소될 수 있다. 취소된 요청은 버전 순서와 공개 상태를 확인한 뒤 복구한다.
 
@@ -115,10 +117,25 @@ Actions → Release → Run workflow에서 main과 operation **sync-readme**를 
 gh workflow run release.yml --repo mchany/comcigan-neo --ref main -f operation=sync-readme
 ```
 
+## 랜딩페이지 설정과 복구
+
+1. [랜딩페이지 저장소](https://github.com/mchany/comcigan-neo-page)의 `main`에 `index.html`의 릴리즈 필드가 반영된 뒤, Cloudflare에서 해당 커밋의 운영 배포 성공을 확인한다.
+2. 전용 GitHub App에 저장소 권한 `Contents: Read and write`를 부여하고 `mchany/comcigan-neo-page`에만 설치한다. 대상 `main` 규칙에서 App의 직접 커밋을 허용하는지 확인한다. 앱 저장소의 `release-page` 환경을 `main`으로 제한하고 App 설정의 Client ID를 `PAGE_APP_CLIENT_ID` 변수에, App 개인키를 `PAGE_APP_PRIVATE_KEY` 시크릿에 등록한다. 설치 토큰의 범위는 페이지 저장소로 한정된다.
+3. 앱 저장소의 변경을 `main`에 반영한 뒤 현재 공개 릴리즈를 대상으로 `sync-page`를 실행한다. Actions 요약의 대상 커밋과 Cloudflare 운영 배포 커밋을 대조한다. 같은 작업의 재실행에서는 새 커밋 없이 운영 응답 확인이 성공해야 한다.
+4. 다음 정식 릴리즈에서는 `publish` 성공 후 `page`가 자동 실행되는지 확인한다. GitHub 최신 릴리즈, README, [운영 랜딩페이지](https://comcigan-neo.pages.dev/)의 버전 및 다운로드 대상을 비교한다.
+
+```sh
+gh workflow run release.yml --repo mchany/comcigan-neo --ref main -f operation=sync-page
+```
+
+`page`는 공개 APK와 체크섬을 검증한 뒤 `index.html`의 두 다운로드 링크, 릴리즈 노트 링크, 다운로드 제목, 릴리즈 ID를 한 번에 반영한다. Cloudflare가 새 릴리즈를 제공하는지 최대 5분 동안 확인한다.
+
+페이지 단계가 실패해도 GitHub의 공개 APK는 이용할 수 있다. Actions 요약에 페이지 커밋이 있고 운영 응답만 오래됐다면, Cloudflare에서 해당 배포 상태를 확인한다. 빌드 실패 원인을 고친 뒤 Cloudflare에서 실패한 배포를 재시도하거나 수정한 페이지 커밋을 배포하고 `sync-page`를 다시 실행한다. GitHub 권한 오류는 App 설치 범위와 대상 브랜치 규칙을 확인한다. HTML 필드 오류는 현재 링크·제목의 일관성과 마커를 복구한 다음 동기화한다.
+
 ## 개발 검증
 
 ```sh
-node --test tools/release.test.cjs
+node --test tools/release.test.cjs tools/release-page.test.cjs
 ./gradlew :app:exportReleaseMetadata :app:testReleaseAutomation
 actionlint -shellcheck= -pyflakes= .github/workflows/release.yml
 ./gradlew :core:model:test :core:comcigan:test :core:neis:test :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
