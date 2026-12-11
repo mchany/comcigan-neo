@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -19,6 +21,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.mchany.comciganneo.ui.NeoNavigation
 import io.github.mchany.comciganneo.ui.NeoTab
 import io.github.mchany.comciganneo.ui.NeoTheme
+import io.github.mchany.comciganneo.model.AppPreferences
+import io.github.mchany.comciganneo.model.ThemeMode
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,4 +83,29 @@ class BottomNavigationTest {
         }
     }
 
+    @Test fun selectionCapsuleUsesApprovedLightAndDarkColors() {
+        var theme by mutableStateOf(ThemeMode.LIGHT)
+        var dynamic by mutableStateOf(false)
+        compose.setContent {
+            NeoTheme(AppPreferences(themeMode = theme, dynamicColor = dynamic)) {
+                NeoNavigation(NeoTab.TODAY, rail = false) {}
+            }
+        }
+
+        val expectedColors = listOf(
+            ThemeMode.LIGHT to Color(0xFFD3D5DB),
+            ThemeMode.DARK to Color(0xFF111318),
+        )
+        expectedColors.forEach { (mode, expected) ->
+            listOf(false, true).forEach { useDynamicColor ->
+                compose.runOnIdle {
+                    theme = mode
+                    dynamic = useDynamicColor
+                }
+                val pixels = compose.onNodeWithTag("floating-tab-selection", useUnmergedTree = true)
+                    .captureToImage().toPixelMap()
+                assertEquals("$mode, dynamicColor=$useDynamicColor", expected, pixels[pixels.width / 2, 2])
+            }
+        }
+    }
 }

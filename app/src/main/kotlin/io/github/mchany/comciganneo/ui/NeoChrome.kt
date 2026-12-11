@@ -61,9 +61,9 @@ internal fun NeoNavigation(tab: NeoTab, rail: Boolean, select: (NeoTab) -> Unit)
     val colors = MaterialTheme.colorScheme
     val containerColor = colors.surfaceContainer
     val selectionColor = if (containerColor.luminance() < 0.5f) {
-        colors.surfaceContainerLowest
+        Color(0xFF111318)
     } else {
-        colors.surfaceContainerHigh
+        Color(0xFFD3D5DB)
     }
 
     @Composable
