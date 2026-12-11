@@ -23,8 +23,10 @@ class InitialSetupTest {
      * 입력: text: String.
      * 출력: 없음(Unit).
      */
-    private fun waitFor(text: String) {
-        compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = waitFor(hasText(text))
+
+    private fun waitFor(matcher: SemanticsMatcher) {
+        compose.waitUntil(20_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /**
@@ -58,18 +60,18 @@ class InitialSetupTest {
         compose.activityRule.scenario.recreate()
         waitFor("초기 설정 · 3/3")
         compose.onNodeWithText("설정 완료").performScrollTo().performClick()
-        waitFor("오늘")
+        waitFor(hasContentDescription("오늘"))
         assertFalse(repository.preferences.first().initialSetupPending)
         assertFalse(repository.preferences.first().notificationSetupPending)
-        compose.onNodeWithText("급식", useUnmergedTree = false).performClick()
+        compose.onNodeWithContentDescription("급식").performClick()
         waitFor("오늘은 무슨 메뉴?")
         compose.onNodeWithText("설정 탭의 급식 > 연결 관리에서 급식 학교를 선택해 주세요.").assertIsDisplayed()
         compose.onNodeWithText("급식 학교 연결").assertDoesNotExist()
-        compose.onNodeWithText("설정", useUnmergedTree = false).performClick()
+        compose.onNodeWithContentDescription("설정").performClick()
         compose.onNodeWithText("연결 관리").performScrollTo().performClick()
         waitFor("급식 학교 연결")
         compose.activityRule.scenario.recreate()
-        waitFor("오늘")
+        waitFor(hasContentDescription("오늘"))
         compose.onNodeWithText("급식 학교 선택").assertDoesNotExist()
 
         // Linking, unlinking, changing class and clearing caches must not restart onboarding.
@@ -79,7 +81,7 @@ class InitialSetupTest {
         repository.select(selection.copy(classNumber = 2))
         repository.clearCache()
         compose.activityRule.scenario.recreate()
-        waitFor("오늘")
+        waitFor(hasContentDescription("오늘"))
         assertFalse(repository.preferences.first().initialSetupPending)
         compose.onNodeWithText("급식 학교 선택").assertDoesNotExist()
     }

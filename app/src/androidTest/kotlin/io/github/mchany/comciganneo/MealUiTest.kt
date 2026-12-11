@@ -78,7 +78,7 @@ class MealUiTest {
         compose.onNodeWithText("오늘 중식").assertDoesNotExist()
         compose.onNodeWithText("나이스 인증키 설정").assertDoesNotExist()
         screenshot("meal-01-today")
-        compose.onNodeWithText("급식", useUnmergedTree = false).performClick()
+        compose.onNodeWithContentDescription("급식").performClick()
         waitFor(hasText("오늘은 무슨 메뉴?"))
         compose.onNodeWithText("급식 학교 변경").assertDoesNotExist()
         compose.onNodeWithText("급식 학교 연결").assertDoesNotExist()
@@ -109,18 +109,24 @@ class MealUiTest {
         compose.onNode(hasText("석식") and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText("검증석식 (1.2)").performScrollTo().assertIsDisplayed()
         screenshot("meal-04-recreated-dark")
-        compose.onNodeWithText("설정", useUnmergedTree = false).performClick()
+        compose.onNodeWithContentDescription("설정").performClick()
         compose.onNodeWithText("연결 관리").performScrollTo().assertIsDisplayed()
         val settings = compose.onNodeWithTag("settings-list")
-        val navigation = compose.onNodeWithText("설정", useUnmergedTree = false)
+        val navigation = compose.onNodeWithContentDescription("설정")
         assertTrue("Settings must extend behind the floating navigation",
             settings.fetchSemanticsNode().boundsInRoot.bottom > navigation.fetchSemanticsNode().boundsInRoot.bottom)
         val lastItem = hasText("오픈소스 고지")
         settings.performScrollToNode(lastItem)
-        compose.onNode(lastItem).assertIsDisplayed()
+        val notice = compose.onNode(lastItem).assertIsDisplayed()
+        val barTop = navigation.fetchSemanticsNode().boundsInRoot.top
+        // LazyColumn visibility includes the area behind the floating bar.
+        if (notice.fetchSemanticsNode().boundsInRoot.bottom >= barTop) {
+            settings.performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }
+        }
         assertTrue("The last item must be reachable above the floating navigation",
-            compose.onNode(lastItem).fetchSemanticsNode().boundsInRoot.bottom <
-                navigation.fetchSemanticsNode().boundsInRoot.top)
+            notice.fetchSemanticsNode().boundsInRoot.bottom < barTop)
+        notice.performTouchInput { click() }
+        compose.onNodeWithText("닫기").assertIsDisplayed().performClick()
         compose.onNodeWithText("나이스 인증키 설정").assertDoesNotExist()
         compose.onNodeWithText("나이스 인증키 변경").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
