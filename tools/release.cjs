@@ -281,4 +281,4 @@ async function readme({github, context, core}) {
   throw new Error('main이 계속 변경되어 README 동기화를 완료하지 못했습니다.');
 }
 
-module.exports = {gate, prepare, makeNotes, publish, readme, validateMetadata, renderReadme, triggerVersion};
+module.exports = {gate, prepare, makeNotes, publish, readme, validateMetadata, renderReadme, triggerVersion, latestMetadata, compareVersions, tagSha};

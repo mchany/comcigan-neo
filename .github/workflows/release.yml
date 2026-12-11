@@ -1,6 +1,9 @@
 name: Release
 run-name: >-
-  Release / ${{ inputs.operation == 'sync-readme' && 'README sync' || github.event_name == 'pull_request' && format('PR #{0}', github.event.pull_request.number) || github.event.head_commit.message || github.sha }}
+  Release / ${{ inputs.operation == 'sync-page' && 'Landing page sync' ||
+  inputs.operation == 'sync-readme' && 'README sync' ||
+  github.event_name == 'pull_request' && format('PR #{0}', github.event.pull_request.number) ||
+  github.event.head_commit.message || github.sha }}
 on:
   push:
     branches: [main]
@@ -16,6 +19,7 @@ on:
         options:
           - release
           - sync-readme
+          - sync-page
 permissions:
   contents: read
 concurrency:
@@ -37,7 +41,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Release regression tests
-        run: node --test tools/release.test.cjs
+        run: node --test tools/release.test.cjs tools/release-page.test.cjs
       - name: Export and validate TOML through Gradle
         run: ./gradlew :app:exportReleaseMetadata :app:testReleaseAutomation --no-daemon --console=plain
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
@@ -221,3 +225,35 @@ jobs:
         name: Commit latest release links directly to main
         with:
           script: await require('./tools/release.cjs').readme({github, context, core});
+  page:
+    name: Sync landing page
+    needs: [publish]
+    if: >-
+      always() && !cancelled() && github.repository == 'mchany/comcigan-neo' && github.ref == 'refs/heads/main' &&
+      (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'sync-page'))
+    environment: release-page
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: page-token
+        with:
+          client-id: ${{ vars.PAGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PAGE_APP_PRIVATE_KEY }}
+          owner: mchany
+          repositories: comcigan-neo-page
+          permission-contents: write
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        name: Verify public APK, update the landing page and verify Cloudflare
+        env:
+          PAGE_TOKEN: ${{ steps.page-token.outputs.token }}
+        with:
+          script: |
+            const {createPageRequest, syncPage} = require('./tools/release-page.cjs');
+            await syncPage({github, context, core, pageRequest: createPageRequest(process.env.PAGE_TOKEN)});
