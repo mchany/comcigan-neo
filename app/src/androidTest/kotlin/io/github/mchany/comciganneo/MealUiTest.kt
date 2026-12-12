@@ -117,10 +117,16 @@ class MealUiTest {
             settings.fetchSemanticsNode().boundsInRoot.bottom > navigation.fetchSemanticsNode().boundsInRoot.bottom)
         val lastItem = hasText("오픈소스 고지")
         settings.performScrollToNode(lastItem)
-        compose.onNode(lastItem).assertIsDisplayed()
+        val notice = compose.onNode(lastItem).assertIsDisplayed()
+        val barTop = navigation.fetchSemanticsNode().boundsInRoot.top
+        // LazyColumn visibility includes the area behind the floating bar.
+        if (notice.fetchSemanticsNode().boundsInRoot.bottom >= barTop) {
+            settings.performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.3f) }
+        }
         assertTrue("The last item must be reachable above the floating navigation",
-            compose.onNode(lastItem).fetchSemanticsNode().boundsInRoot.bottom <
-                navigation.fetchSemanticsNode().boundsInRoot.top)
+            notice.fetchSemanticsNode().boundsInRoot.bottom < barTop)
+        notice.performTouchInput { click() }
+        compose.onNodeWithText("닫기").assertIsDisplayed().performClick()
         compose.onNodeWithText("나이스 인증키 설정").assertDoesNotExist()
         compose.onNodeWithText("나이스 인증키 변경").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
