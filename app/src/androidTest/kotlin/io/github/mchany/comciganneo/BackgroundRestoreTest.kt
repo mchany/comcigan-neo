@@ -17,6 +17,7 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import io.github.mchany.comciganneo.model.DailyAlarm
 import io.github.mchany.comciganneo.model.NotificationKind
 import io.github.mchany.comciganneo.model.SchoolZone
 import io.github.mchany.comciganneo.model.schoolToday
@@ -52,13 +53,24 @@ class BackgroundRestoreTest {
         val due = ZonedDateTime.now(SchoolZone).plusMinutes(2).withSecond(0).withNano(0)
         val minutes = due.hour * 60 + due.minute
         val legacyReceipt = InstrumentationRegistry.getArguments().getString("legacyReceipt") == "true"
+        val legacyUpdate = repository.javaClass.methods.firstOrNull { it.name == "updateNotification" && it.parameterCount == 4 }
+        suspend fun setTime(kind: NotificationKind, time: Int) {
+            if (legacyUpdate != null) {
+                // The test APK also prepares the old binary before updating it in place.
+                suspendCoroutineUninterceptedOrReturn<Unit> { continuation ->
+                    legacyUpdate.invoke(repository, kind, true, time, continuation)
+                }
+            } else {
+                repository.saveAlarm(DailyAlarm("restore-${kind.key}", kind, time))
+            }
+        }
         if (legacyReceipt) {
             for (kind in NotificationKind.entries) {
-                repository.updateNotification(kind, enabled = true, minutes = (minutes + 1439) % 1440)
+                setTime(kind, (minutes + 1439) % 1440)
                 writeLegacyReceipt(repository, kind, schoolToday())
             }
         }
-        NotificationKind.entries.forEach { repository.updateNotification(it, enabled = true, minutes = minutes) }
+        NotificationKind.entries.forEach { setTime(it, minutes) }
         DailyNotificationScheduler(context).synchronize(repository.preferences.first())
         val host = AppWidgetHost(context, 7171)
         val manager = AppWidgetManager.getInstance(context)

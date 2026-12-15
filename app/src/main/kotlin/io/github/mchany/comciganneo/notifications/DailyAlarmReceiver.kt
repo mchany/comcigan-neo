@@ -1,51 +1,49 @@
 package io.github.mchany.comciganneo.notifications
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.work.*
-import io.github.mchany.comciganneo.NeoApplication
-import io.github.mchany.comciganneo.model.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import java.util.concurrent.TimeUnit
 
-/** Alarms only enqueue durable work; network access never runs inside a broadcast. */
+/** Persist one dispatch request per minute. Fan-out and network access run outside the broadcast. */
 class DailyAlarmReceiver : BroadcastReceiver() {
-    /**
-     * 역할: 알람 및 시스템 변경 브로드캐스트를 확인하고 조건에 맞는 WorkManager 알림 작업을 등록한다.
-     * 입력: Android 컨텍스트와 시스템 또는 앱 알람 인텐트.
-     * 출력: 없음(Unit).
-     */
     override fun onReceive(context: Context, intent: Intent) {
-        val requestedKind = NotificationKind.entries.firstOrNull { intent.action == "${context.packageName}.daily.${it.key}" }
-        if (requestedKind == null && intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED")) return
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        val action = intent.action ?: return
+        val dispatch = action == "${context.packageName}.daily.minute"
+        if (!dispatch && action !in systemActions) return
+        val minutes = intent.getIntExtra("minutes", -1)
+        val date = intent.getStringExtra("date")
+        if (dispatch && (date == null || minutes !in 0..1439)) return
+        val result = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
             try {
                 withTimeout(8_000) {
-                    val app = context.applicationContext as NeoApplication
-                    val preferences = app.repository.preferences.first()
-                    DailyNotificationScheduler(context).synchronize(preferences)
-                    val kind = requestedKind ?: return@withTimeout
-                    val minutes = intent.getIntExtra("minutes", -1)
-                    val date = intent.getStringExtra("date") ?: return@withTimeout
-                    if (date != schoolToday().toString() || !isNotificationReady(preferences, kind) || preferences.notification(kind).minutes != minutes) return@withTimeout
-                    // Deliver both together when their times match, even under the idle alarm quota.
-                    for (due in NotificationKind.entries.filter { isNotificationReady(preferences, it) && preferences.notification(it).minutes == minutes }) {
-                        val builder = OneTimeWorkRequestBuilder<DailyNotificationWorker>()
-                            .setInputData(workDataOf("kind" to due.name, "date" to date, "minutes" to minutes))
-                            .addTag(due.key)
-                        if (Build.VERSION.SDK_INT >= 31) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                        WorkManager.getInstance(context).enqueueUniqueWork("daily-${due.key}-$date-$minutes", ExistingWorkPolicy.KEEP, builder.build())
-                            .result.get(3, TimeUnit.SECONDS)
-                    }
+                    val builder = OneTimeWorkRequestBuilder<DailyNotificationWorker>()
+                        .setInputData(workDataOf("operation" to if (dispatch) "dispatch" else "synchronize",
+                            "minutes" to minutes, "date" to date, "clockChanged" to (action == Intent.ACTION_TIME_CHANGED)))
+                    if (Build.VERSION.SDK_INT >= 31) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    val name = if (dispatch) "daily-minute-$date-$minutes" else "daily-sync-$action"
+                    WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, builder.build()).await()
                 }
-            } catch (_: Exception) {
-                // System delivery must always finish, including shutdown and database cancellation.
-            } finally { pendingResult.finish() }
+            } catch (e: Exception) {
+                Log.w("DailyAlarmReceiver", "Could not persist notification dispatch", e)
+            } finally {
+                result.finish()
+            }
+        }
+    }
+
+    private companion object {
+        val systemActions = buildSet {
+            add(Intent.ACTION_BOOT_COMPLETED)
+            add(Intent.ACTION_MY_PACKAGE_REPLACED)
+            add(Intent.ACTION_TIME_CHANGED)
+            add(Intent.ACTION_TIMEZONE_CHANGED)
+            if (Build.VERSION.SDK_INT >= 31) add(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
         }
     }
 }

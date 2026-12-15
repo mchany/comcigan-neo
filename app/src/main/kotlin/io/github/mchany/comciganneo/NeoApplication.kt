@@ -4,12 +4,12 @@ import android.app.Application
 import android.app.WallpaperManager
 import android.os.Build
 import android.os.Handler
+import android.util.Log
 import io.github.mchany.comciganneo.cache.CacheCleanupWorker
 import io.github.mchany.comciganneo.data.AppRepository
 import io.github.mchany.comciganneo.notifications.DailyNotificationScheduler
 import io.github.mchany.comciganneo.notifications.DailyNotificationPublisher
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import io.github.mchany.comciganneo.widgets.NeoWidgets
@@ -28,7 +28,7 @@ class NeoApplication : Application() {
         super.onCreate()
         CacheCleanupWorker.schedule(this)
         DailyNotificationPublisher.createChannels(this)
-        scope.launch { repository.preferences.collect { DailyNotificationScheduler(this@NeoApplication).synchronize(it) } }
+        scope.launch { repository.preferences.distinctUntilChanged().collect { syncNotifications() } }
         scope.launch {
             repository.preferences.map { listOf(it.selection, it.mealSchools, it.themeMode, it.dynamicColor, it.showTeachers, it.widgetPalette) }
                 .distinctUntilChanged().collect {
@@ -51,6 +51,21 @@ class NeoApplication : Application() {
      * 출력: 없음(Unit).
      */
     fun refreshNotificationSchedules() {
-        scope.launch { DailyNotificationScheduler(this@NeoApplication).synchronize(repository.preferences.first()) }
+        scope.launch { syncNotifications() }
+    }
+
+    private suspend fun syncNotifications() {
+        val scheduler = DailyNotificationScheduler(this)
+        repeat(3) { attempt ->
+            try {
+                scheduler.synchronizeCurrent()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("NeoApplication", "Could not synchronize notification alarms", e)
+                if (attempt < 2) delay(1_000L shl attempt)
+            }
+        }
     }
 }

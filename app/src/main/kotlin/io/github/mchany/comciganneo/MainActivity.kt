@@ -13,9 +13,12 @@ import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import io.github.mchany.comciganneo.ui.NeoApp
+import io.github.mchany.comciganneo.model.schoolToday
+import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     private var notificationTarget by mutableStateOf<String?>(null)
+    private var notificationDate by mutableStateOf<String?>(null)
     private var notificationEvent by mutableIntStateOf(0)
     private val viewModel by viewModels<NeoViewModel> {
         object : ViewModelProvider.Factory {
@@ -40,8 +43,14 @@ class MainActivity : ComponentActivity() {
         val notificationEventId = intent.getStringExtra("notification_event")
         if (savedInstanceState == null || (notificationEventId != null && notificationEventId != savedInstanceState.getString("last_notification_event"))) {
             readNotificationIntent(intent)
+        } else {
+            viewModel.restoreCalendarSelection(
+                savedInstanceState.getInt("selected_week"),
+                savedInstanceState.getString("selected_timetable_date")?.let(LocalDate::parse),
+                savedInstanceState.getString("selected_meal_date")?.let(LocalDate::parse),
+            )
         }
-        setContent { NeoApp(viewModel, notificationTarget, notificationEvent) }
+        setContent { NeoApp(viewModel, notificationTarget, notificationEvent, notificationDate) }
     }
     /**
      * 역할: 새 알림 인텐트를 현재 화면에 전달하고 상태를 갱신한다.
@@ -60,6 +69,10 @@ class MainActivity : ComponentActivity() {
      */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("last_notification_event", intent.getStringExtra("notification_event"))
+        val state = viewModel.state.value
+        outState.putInt("selected_week", state.week)
+        outState.putString("selected_timetable_date", state.timetableDate?.toString())
+        outState.putString("selected_meal_date", state.meal.date.takeUnless { it == schoolToday().toString() })
         super.onSaveInstanceState(outState)
     }
     /**
@@ -78,6 +91,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun readNotificationIntent(intent: Intent?) {
         notificationTarget = intent?.getStringExtra("notification_kind")?.takeIf { it == "timetable" || it == "meals" }
+        notificationDate = intent?.getStringExtra("notification_date")
         notificationEvent++
     }
 }

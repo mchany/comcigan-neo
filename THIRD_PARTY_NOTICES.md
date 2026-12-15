@@ -17,7 +17,7 @@ The full notice is in `LICENSES/neis.kt-MIT.txt` and in the app's bundled notice
 
 The application is licensed under MIT, with the above MIT-derived portions
 retaining their notice. Kotlin, kotlinx libraries, AndroidX/Compose, Material
-components and OkHttp are used under Apache-2.0; Okio is used under Apache-2.0.
+components, Gson, OkHttp and Okio are used under Apache-2.0.
 Gradle wrapper scripts/JAR are distributed by Gradle under Apache-2.0.
 
 The build downloads dependency artifacts from Google Maven and Maven Central.

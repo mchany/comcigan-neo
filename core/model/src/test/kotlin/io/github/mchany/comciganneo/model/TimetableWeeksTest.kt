@@ -42,6 +42,28 @@ class TimetableWeeksTest {
         assertFalse(snapshot("2026-11-09",now+1).isFreshTimetable(0,now))
     }
 
+    @Test fun `date cache follows the newest catalog after a period is withdrawn or restored`() {
+        val target = sunday.plusDays(1)
+        val targetRow = snapshot("2026-11-09", 100)
+        val withdrawn = snapshot("2026-11-16", 101, periods.drop(1))
+        val otherClass = targetRow.copy(selection = selection.copy(classNumber = 2), fetchedAt = 102)
+        val rows = listOf(targetRow, withdrawn, otherClass)
+        assertNull(cachedTimetableSnapshotForDate(rows, selection, target, sunday))
+        val restored = withdrawn.copy(fetchedAt = 103, publishedWeeks = periods)
+        assertEquals(targetRow, cachedTimetableSnapshotForDate(rows + restored, selection, target, sunday))
+        assertNull(cachedTimetableSnapshotForDate(listOf(restored), selection, target, sunday))
+    }
+
+    @Test fun `date freshness checks exact week and expires at Seoul midnight`() {
+        val midnight = sunday.atStartOfDay(SchoolZone).toInstant().toEpochMilli()
+        val target = sunday.plusDays(1)
+        val snapshot = snapshot(target.toString(), midnight)
+        assertTrue(snapshot.isFreshTimetableForDate(target, midnight))
+        assertFalse(snapshot.isFreshTimetableForDate(sunday, midnight))
+        assertFalse(snapshot.copy(fetchedAt = midnight - 1).isFreshTimetableForDate(target, midnight))
+        assertFalse(snapshot.isFreshTimetableForDate(target, midnight + 300_000))
+    }
+
     @Test fun `legacy JSON remains readable and new catalogs survive serialization`() {
         val legacy = snapshot("2026-11-02",weeks=emptyList())
         val oldJson = Json.encodeToString(legacy)

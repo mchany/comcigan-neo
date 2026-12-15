@@ -125,9 +125,9 @@ object ComciganParser {
      * 입력: text: String, 선택적 서비스 코드 codes: ServiceCodes?.
      * 출력: JsonObject 값.
      */
-    private fun objectFrom(text: String, codes: ServiceCodes? = null): JsonObject = try {
+    private inline fun <T> parseResponse(text: String, codes: ServiceCodes?, parse: (String) -> T): T = try {
         val clean = ComciganResponseDecoder.decode(text, codes?.responseKeyHex, codes?.responseFormat)
-        Json.parseToJsonElement(clean).jsonObject
+        parse(clean)
     } catch (e: StructureChanged) { throw e.asParseFailure()
     } catch (e: Exception) { throw StructureChanged("시간표 응답을 읽을 수 없어요.", e, StructureSource.PARSE) }
 
@@ -137,7 +137,7 @@ object ComciganParser {
      * 출력: List<School> 값.
      */
     fun schools(text: String, codes: ServiceCodes? = null): List<School> = try {
-        val items = objectFrom(text, codes)["학교검색"]?.jsonArray
+        val items = parseResponse(text, codes) { Json.parseToJsonElement(it).jsonObject }["학교검색"]?.jsonArray
             ?: throw StructureChanged("학교 검색 응답 형식이 변경됐어요.")
         items.mapNotNull { item ->
             val row = item.jsonArray
@@ -175,8 +175,8 @@ object ComciganParser {
      */
     fun timetable(text: String, codes: ServiceCodes, selection: ClassSelection, fetchedAt: Long): TimetableSnapshot {
         try {
-            val authenticated = objectFrom(text, codes)
-            val data = codes.textFields?.normalize(authenticated, codes) ?: authenticated
+            val timetable = parseResponse(text, codes) { readTimetableJson(it, codes, selection) }
+            val data = codes.textFields?.normalize(timetable.metadata, codes) ?: timetable.metadata
             if (data.isEmpty() || data["시작일"] == null) throw TimetableUnavailable()
             val start = LocalDate.parse(data.getValue("시작일").jsonPrimitive.content)
             val publishedWeeks = ComciganPublishedWeeks.parse(data, start)
@@ -186,8 +186,10 @@ object ComciganParser {
             }
             val teachers = data.getValue(codes.teacherField).jsonArray
             val subjects = data.getValue(codes.subjectField).jsonArray
-            val current = data.getValue(codes.currentField).jsonArray[selection.grade].jsonArray[selection.classNumber].jsonArray
-            val original = data.getValue(codes.originalField).jsonArray[selection.grade].jsonArray[selection.classNumber].jsonArray
+            fun fullTreeClass(field: String): JsonArray =
+                data.getValue(field).jsonArray[selection.grade].jsonArray[selection.classNumber].jsonArray
+            val current = timetable.currentClass ?: fullTreeClass(codes.currentField)
+            val original = timetable.originalClass ?: fullTreeClass(codes.originalField)
             val divisor = data["분리"]?.jsonPrimitive?.content?.toIntOrNull() ?: 100
             require(divisor > 0)
             val notifications = data["변경알림"]?.jsonPrimitive?.content == "1"

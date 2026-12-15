@@ -91,8 +91,28 @@ class ComciganClient internal constructor(
      * 입력: selection: ClassSelection, week: Int.
      * 출력: TimetableSnapshot 값.
      */
-    suspend fun fetch(selection: ClassSelection, week: Int): TimetableSnapshot = withContext(Dispatchers.IO) {
+    suspend fun fetch(selection: ClassSelection, week: Int): TimetableSnapshot {
         require(week in 0..1)
+        return fetchPeriod(selection) { _, _ -> week }
+    }
+
+    suspend fun fetchForDate(selection: ClassSelection, target: LocalDate): TimetableSnapshot {
+        val start = weekStart(target).toString()
+        val snapshot = fetchPeriod(selection) { initial, today ->
+            if (initial.publishedWeeks.isEmpty()) {
+                if (initial.weekStart >= start) 0 else 1
+            } else {
+                initial.publishedWeekStarts(today).indexOf(start).takeIf { it >= 0 }
+                    ?: throw TimetableUnavailable(UnpublishedEvidence.CATALOG_ABSENT)
+            }
+        }
+        if (snapshot.weekStart != start) throw TimetableUnavailable(UnpublishedEvidence.CATALOG_ABSENT)
+        return snapshot
+    }
+
+    private suspend fun fetchPeriod(
+        selection: ClassSelection, selectWeek: (TimetableSnapshot, LocalDate) -> Int,
+    ): TimetableSnapshot = withContext(Dispatchers.IO) {
         withCodes { codes ->
             val date = today()
             fun read(request: Int) = ComciganParser.timetable(
@@ -100,6 +120,7 @@ class ComciganClient internal constructor(
                 codes, selection, System.currentTimeMillis())
             // Request 1 is the official school's initial load. Discover its date/selector catalog afresh.
             val initial = read(1)
+            val week = selectWeek(initial, date)
             val result = if (initial.publishedWeeks.isEmpty()) {
                 readObservedPeriod(initial, week, date, ::read)
             } else {

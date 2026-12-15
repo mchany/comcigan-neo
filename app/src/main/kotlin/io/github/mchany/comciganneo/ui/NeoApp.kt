@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,15 +31,25 @@ private val DateLabel = DateTimeFormatter.ofPattern("M월 d일 EEEE", Korean)
  * 입력: viewModel: NeoViewModel, notificationTarget: String?, notificationEvent: Int.
  * 출력: 없음(Unit).
  */
-fun NeoApp(viewModel: NeoViewModel, notificationTarget: String? = null, notificationEvent: Int = 0) {
+fun NeoApp(viewModel: NeoViewModel, notificationTarget: String?, notificationEvent: Int, notificationDate: String?) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(NeoTab.TODAY) }
     var detail by remember { mutableStateOf<LessonSlot?>(null) }
     var now by remember { mutableStateOf(ZonedDateTime.now(SchoolZone)) }
-    LaunchedEffect(notificationEvent) {
+    LaunchedEffect(notificationEvent, state.initializing) {
+        if (state.initializing) return@LaunchedEffect
+        val date = notificationDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (notificationTarget != null) {
+            detail = null
+            if (state.meal.connecting) viewModel.closeMealConnection()
+            if (state.alarmEditor != null) viewModel.closeAlarmEditor()
+        }
         when (notificationTarget) {
-            "timetable" -> { tab = NeoTab.TODAY; viewModel.week(0) }
-            "meals" -> { tab = NeoTab.MEALS; viewModel.mealDate(schoolToday()) }
+            "timetable" -> {
+                tab = if (date == null || date == schoolToday()) NeoTab.TODAY else NeoTab.WEEK
+                if (date == null) viewModel.week(0) else viewModel.showTimetableDate(date)
+            }
+            "meals" -> { tab = NeoTab.MEALS; viewModel.mealDate(date ?: schoolToday()) }
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -69,27 +80,44 @@ fun NeoApp(viewModel: NeoViewModel, notificationTarget: String? = null, notifica
                         }
                         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
                             if (rail) NeoNavigation(tab, true, selectTab)
-                            Scaffold(
-                                modifier = Modifier.weight(1f),
-                                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
-                                topBar = {
-                                    NeoAppBar(selection, compact, viewModel::openSetup,
-                                        refresh = if (tab == NeoTab.SETTINGS) null else {
-                                            { if (tab == NeoTab.MEALS) viewModel.refreshMeals() else viewModel.refresh() }
+                            SubcomposeLayout(Modifier.weight(1f).fillMaxHeight()) { constraints ->
+                                // Measure the overlay first so scroll padding tracks both font size and system insets.
+                                val navigation = if (rail) null else subcompose("navigation") {
+                                    NeoNavigation(tab, false, selectTab)
+                                }.single().measure(constraints.copy(minHeight = 0))
+                                val clearance = (navigation?.height ?: 0).toDp()
+                                val content = subcompose("content") {
+                                    Scaffold(
+                                        contentWindowInsets = WindowInsets.safeDrawing.only(
+                                            if (rail) WindowInsetsSides.Vertical else WindowInsetsSides.Top,
+                                        ),
+                                        topBar = {
+                                            NeoAppBar(selection, compact, viewModel::openSetup,
+                                                refresh = if (tab == NeoTab.SETTINGS) null else {
+                                                    { if (tab == NeoTab.MEALS) viewModel.refreshMeals() else viewModel.refresh() }
+                                                },
+                                                refreshing = if (tab == NeoTab.MEALS) state.meal.loading else state.loading,
+                                                meals = tab == NeoTab.MEALS)
                                         },
-                                        refreshing = if (tab == NeoTab.MEALS) state.meal.loading else state.loading,
-                                        meals = tab == NeoTab.MEALS)
-                                },
-                                bottomBar = { if (!rail) NeoNavigation(tab, false, selectTab) },
-                            ) { padding ->
-                                Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
-                                    if (state.loading && tab != NeoTab.MEALS && tab != NeoTab.SETTINGS) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                    when (tab) {
-                                        NeoTab.TODAY -> TodayScreen(state, now, viewModel::refresh) { detail = it }
-                                        NeoTab.WEEK -> WeekScreen(state, viewModel::week, viewModel::refresh) { detail = it }
-                                        NeoTab.MEALS -> MealScreen(state, viewModel)
-                                        NeoTab.SETTINGS -> SettingsScreen(state, viewModel)
+                                    ) { padding ->
+                                        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+                                            if (state.loading && tab != NeoTab.MEALS && tab != NeoTab.SETTINGS) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                            when (tab) {
+                                                NeoTab.TODAY -> Box(Modifier.padding(bottom = clearance)) {
+                                                    TodayScreen(state, now, viewModel::refresh) { detail = it }
+                                                }
+                                                NeoTab.WEEK -> Box(Modifier.padding(bottom = clearance)) {
+                                                    WeekScreen(state, viewModel::week, viewModel::refresh) { detail = it }
+                                                }
+                                                NeoTab.MEALS -> MealScreen(state, viewModel, clearance)
+                                                NeoTab.SETTINGS -> SettingsScreen(state, viewModel, clearance)
+                                            }
+                                        }
                                     }
+                                }.single().measure(constraints)
+                                layout(content.width, content.height) {
+                                    content.placeRelative(0, 0)
+                                    navigation?.placeRelative(0, content.height - navigation.height, zIndex = 1f)
                                 }
                             }
                         }

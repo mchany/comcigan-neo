@@ -13,16 +13,10 @@ class DailyNotificationTest {
      * 입력: 없음.
      * 출력: 없음(Unit).
      */
-    @Test fun deliveredTimesRemainIndependentAndOldDaysArePruned() {
-        val morning = notificationDeliverySlot(today, 450)
-        val evening = notificationDeliverySlot(today, 23 * 60)
-        val first = recordNotificationDelivery(setOf(notificationDeliverySlot(today.minusDays(1), 450)), today, 450)
-        assertEquals(setOf(morning), first)
-        assertFalse(evening in first)
-        val second = recordNotificationDelivery(first, today, 23 * 60)
-        assertEquals(setOf(morning, evening), second)
-        assertEquals(second, recordNotificationDelivery(second, today, 23 * 60))
-        assertEquals(setOf(notificationDeliverySlot(today.plusDays(1), 450)), recordNotificationDelivery(second, today.plusDays(1), 450))
+    @Test fun tomorrowCrossesMonthAndYearBoundaries() {
+        assertEquals(today, NotificationTarget.TODAY.contentDate(today))
+        assertEquals(LocalDate.of(2027, 1, 1), NotificationTarget.TOMORROW.contentDate(LocalDate.of(2026, 12, 31)))
+        assertEquals(LocalDate.of(2028, 2, 29), NotificationTarget.TOMORROW.contentDate(LocalDate.of(2028, 2, 28)))
     }
 
     /**
@@ -43,13 +37,12 @@ class DailyNotificationTest {
      * 출력: 없음(Unit).
      */
     @Test fun settingsValidateAndRemainIndependent() {
-        assertFailsWith<IllegalArgumentException> { DailyNotificationSettings(minutes = 1440) }
+        assertFailsWith<IllegalArgumentException> { DailyAlarm("morning", NotificationKind.TIMETABLE, 1440) }
+        assertFailsWith<IllegalArgumentException> { DailyAlarm(" ", NotificationKind.MEALS) }
         assertFailsWith<IllegalArgumentException> { nextDailyNotification(-1, ZonedDateTime.now()) }
-        val preferences = AppPreferences(timetableNotification = DailyNotificationSettings(true, 360))
-        assertTrue(preferences.notification(NotificationKind.TIMETABLE).enabled)
-        assertFalse(preferences.notification(NotificationKind.MEALS).enabled)
-        assertEquals("06:00", preferences.timetableNotification.timeLabel)
-        assertEquals("11:30", preferences.mealNotification.timeLabel)
+        assertTrue(AppPreferences().alarms.isEmpty())
+        assertEquals("06:00", DailyAlarm("morning", NotificationKind.TIMETABLE, 360).timeLabel)
+        assertEquals("11:30", DailyAlarm("lunch", NotificationKind.MEALS).timeLabel)
     }
     /**
      * 역할: 테스트 시나리오의 기대 결과를 검증한다.
@@ -68,6 +61,9 @@ class DailyNotificationTest {
         assertEquals("1교시 08:00 수학 이선생\n3교시 10:00 영어 김선생", text.body)
         assertFalse(timetableNotificationText(snapshot, today, false).body.contains("선생"))
         assertContains(timetableNotificationText(snapshot, today, true, cached = true).body, "저장된 자료")
+        val tomorrow = timetableNotificationText(snapshot, today.plusDays(1), true, target = NotificationTarget.TOMORROW)
+        assertEquals("내일의 시간표에요", tomorrow.title)
+        assertEquals("1교시 내일수업 선생님", tomorrow.body)
     }
     /**
      * 역할: 테스트 시나리오의 기대 결과를 검증한다.
@@ -75,16 +71,19 @@ class DailyNotificationTest {
      * 출력: 없음(Unit).
      */
     @Test fun deliveryRequiresFinishedSetupAndItsOwnSchoolAndSwitch() {
-        val preferences = AppPreferences(selection = selection, timetableNotification = DailyNotificationSettings(true, 450), mealNotification = DailyNotificationSettings(true, 690))
-        assertTrue(isNotificationReady(preferences, NotificationKind.TIMETABLE))
-        assertFalse(isNotificationReady(preferences.copy(selection = null), NotificationKind.TIMETABLE))
-        assertFalse(isNotificationReady(preferences.copy(notificationSetupPending = true), NotificationKind.TIMETABLE))
-        assertFalse(isNotificationReady(preferences.copy(initialSetupPending = true), NotificationKind.TIMETABLE))
-        assertFalse(isNotificationReady(preferences, NotificationKind.MEALS))
+        val timetable = DailyAlarm("morning", NotificationKind.TIMETABLE)
+        val meals = DailyAlarm("lunch", NotificationKind.MEALS)
+        val preferences = AppPreferences(selection = selection, alarms = listOf(timetable, meals))
+        assertTrue(isNotificationReady(preferences, timetable))
+        assertFalse(isNotificationReady(preferences.copy(selection = null), timetable))
+        assertFalse(isNotificationReady(preferences.copy(notificationSetupPending = true), timetable))
+        assertFalse(isNotificationReady(preferences.copy(initialSetupPending = true), timetable))
+        assertFalse(isNotificationReady(preferences, meals))
         val school = NeisSchoolRef("G10", "1", "검증고", "검증청", "주소")
         val connected = preferences.copy(mealKeyConfigured = true, mealSchools = mapOf("1" to school))
-        assertTrue(isNotificationReady(connected, NotificationKind.MEALS))
-        assertFalse(isNotificationReady(connected.copy(mealNotification = DailyNotificationSettings(false, 690)), NotificationKind.MEALS))
+        assertTrue(isNotificationReady(connected, meals))
+        val disabled = meals.copy(enabled = false)
+        assertFalse(isNotificationReady(connected.copy(alarms = listOf(disabled)), disabled))
     }
     /**
      * 역할: 테스트 시나리오의 기대 결과를 검증한다.
@@ -109,5 +108,9 @@ class DailyNotificationTest {
         assertEquals("오늘의 급식이에요", text.title)
         assertEquals("중식\n밥 (5.6)\n반찬\n\n석식\n저녁밥\n국", text.body)
         assertContains(mealNotificationText(snapshot, today.minusDays(1)).body, "등록된 급식 정보가 없어요")
+        val tomorrow = mealNotificationText(snapshot, today.plusDays(1), target = NotificationTarget.TOMORROW)
+        assertEquals("내일의 급식이에요", tomorrow.title)
+        assertContains(tomorrow.summary, "내일 급식 1건")
+        assertEquals("중식\n내일밥", tomorrow.body)
     }
 }

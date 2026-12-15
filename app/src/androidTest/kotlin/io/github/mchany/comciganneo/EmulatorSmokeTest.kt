@@ -28,6 +28,17 @@ class EmulatorSmokeTest {
             compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
     }
+    private fun scrollToSchoolSetupItem(matcher: SemanticsMatcher) {
+        val ready = "school-setup-ready"
+        val failure = hasTestTag("school-setup-error")
+        waitFor(hasTestTag(ready))
+        compose.onNodeWithTag(ready).performScrollToNode(matcher or failure)
+        val errors = compose.onAllNodes(failure)
+        check(errors.fetchSemanticsNodes().isEmpty()) {
+            errors.onFirst().printToString()
+        }
+    }
+
     /**
      * 역할: 현재 테스트 화면을 지정한 파일 이름으로 저장한다.
      * 입력: name: String.
@@ -61,36 +72,43 @@ class EmulatorSmokeTest {
         check(InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".smoke")) {
             "Run with -PemulatorSmoke=true so normal app settings are preserved"
         }
-        waitFor(hasText("학교 검색") or hasText("설정"))
+        waitFor(hasText("학교 검색") or hasContentDescription("설정"))
         if (compose.onAllNodesWithText("학교 검색").fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithText("설정").performClick()
+            compose.onNodeWithContentDescription("설정").performClick()
             compose.onNodeWithText("변경").performClick()
         }
-        compose.onNode(hasSetTextAction()).performTextReplacement("중일고등학교")
+        val schoolName = "중일고등학교"
+        compose.onNode(hasSetTextAction()).performTextReplacement(schoolName)
         compose.onNodeWithText("학교 검색").performClick()
-        waitFor(hasText("중일고등학교"))
-        compose.onNodeWithText("중일고등학교").performScrollTo().performClick()
-        waitFor(hasText("이 학급으로 시작"))
-        compose.onNodeWithText("이 학급으로 시작").performScrollTo().performClick()
-        waitFor(hasText("급식 학교 선택") or hasText("오늘"))
+        val schoolResult = hasText(schoolName) and !hasSetTextAction()
+        scrollToSchoolSetupItem(schoolResult)
+        compose.onNode(schoolResult).performClick()
+        val startClass = hasTestTag("school-setup-start-class")
+        scrollToSchoolSetupItem(startClass)
+        compose.onNode(startClass).performClick()
+        waitFor(hasText("급식 학교 선택") or hasContentDescription("오늘"))
         if (compose.onAllNodesWithText("급식 학교 선택").fetchSemanticsNodes().isNotEmpty()) {
             screenshot("00-meal-setup")
-            val mealSchoolResult = hasText("중일고등학교") and hasClickAction() and !hasSetTextAction()
-            waitFor(mealSchoolResult)
-            compose.onNode(mealSchoolResult).performScrollTo().performClick()
-            waitFor(hasText("이 학교 연결"))
-            compose.onNodeWithText("이 학교 연결").performClick()
+            if (BuildConfig.NEIS_API_KEY.isBlank()) {
+                compose.onNodeWithText("나중에 설정").performScrollTo().performClick()
+            } else {
+                val mealSchoolResult = hasText(schoolName) and hasClickAction() and !hasSetTextAction()
+                waitFor(mealSchoolResult)
+                compose.onNode(mealSchoolResult).performScrollTo().performClick()
+                waitFor(hasText("이 학교 연결"))
+                compose.onNodeWithText("이 학교 연결").performClick()
+            }
         }
-        waitFor(hasText("초기 설정 · 3/3") or hasText("오늘"))
+        waitFor(hasText("초기 설정 · 3/3") or hasContentDescription("오늘"))
         if (compose.onAllNodesWithText("초기 설정 · 3/3").fetchSemanticsNodes().isNotEmpty()) {
             compose.onNodeWithText("설정 완료").performScrollTo().performClick()
         }
-        waitFor(hasText("오늘"))
-        compose.onNodeWithText("오늘").performClick()
+        waitFor(hasContentDescription("오늘"))
+        compose.onNodeWithContentDescription("오늘").performClick()
         waitFor(hasTestTag("today-viewport"))
         screenshot("01-today")
 
-        compose.onNodeWithText("주간", useUnmergedTree = false).performClick()
+        compose.onNodeWithContentDescription("주간").performClick()
         val firstStart = displayedWeekStart()
         compose.onNodeWithText("금 ${firstStart.plusDays(4).format(DateTimeFormatter.ofPattern("M.d"))}").assertIsDisplayed()
         screenshot("02-week")
@@ -105,7 +123,7 @@ class EmulatorSmokeTest {
         waitFor(hasText("월요일", substring = true))
         screenshot("04-week-list")
 
-        compose.onNodeWithText("설정").performClick()
+        compose.onNodeWithContentDescription("설정").performClick()
         compose.onNodeWithText("어둡게").performClick()
         waitFor(hasText("어둡게") and isSelected())
         if (compose.onAllNodes(hasContentDescription("교사명 표시") and isOn()).fetchSemanticsNodes().isNotEmpty()) {
@@ -115,11 +133,22 @@ class EmulatorSmokeTest {
         compose.onNodeWithContentDescription("교사명 표시").assertIsOff()
         screenshot("05-dark-settings")
 
-        compose.onNodeWithText("오늘", useUnmergedTree = false).performClick()
+        compose.onNodeWithContentDescription("오늘").performClick()
         waitFor(hasTestTag("today-viewport"))
         screenshot("06-dark-today")
         compose.activityRule.scenario.recreate()
         waitFor(hasTestTag("today-viewport"))
         screenshot("07-recreated")
+
+        compose.onNodeWithContentDescription("설정").performClick()
+        compose.onNodeWithText("변경").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement(schoolName)
+        compose.onNodeWithText("학교 검색").performClick()
+        waitFor(schoolResult)
+        compose.onNode(schoolResult).assertIsDisplayed()
+        compose.onNodeWithContentDescription("돌아가기").performClick()
+        compose.onNodeWithText("변경").performClick()
+        compose.onNodeWithText("우리 반의 하루,\n한눈에.").assertIsDisplayed()
+        compose.onNodeWithTag("school-setup-result").assertDoesNotExist()
     }
 }
